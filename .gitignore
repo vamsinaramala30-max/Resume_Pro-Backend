@@ -1,10 +1,9 @@
 .env
-<<<<<<< HEAD
-node_modules
-build
-=======
 .env.local
 .env.*
-TODO.md
+!.env.example
 node_modules
->>>>>>> 03cc98920cc6b02cf30daba9b24f932ed7cd10ee
+dist
+build
+.DS_Store
+*.log

@@ -1,49 +1,43 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from '@supabase/supabase-js';
 
-// Server-side Supabase client (with service role key for admin operations)
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-// Track if Supabase is truly working
 let supabaseHealthy = false;
 
-// Create the client immediately if configured
-const supabaseAdmin = (supabaseUrl && supabaseServiceKey)
-  ? createClient(supabaseUrl, supabaseServiceKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    })
-  : null;
+const supabaseAdmin =
+  supabaseUrl && supabaseServiceKey
+    ? createClient(supabaseUrl, supabaseServiceKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      })
+    : null;
 
-// Helper to check if Supabase is configured AND working
 export function isSupabaseConfigured() {
-  return supabaseHealthy && !!supabaseAdmin;
+  return supabaseHealthy && Boolean(supabaseAdmin);
 }
 
-// Helper to initialize Supabase and test connection
+export function getAvatarBucket() {
+  return process.env.SUPABASE_AVATAR_BUCKET || 'avatars';
+}
+
 export async function initSupabase() {
   if (!supabaseAdmin) {
-    console.log('[Supabase] Not configured - using in-memory storage');
+    console.error('[Supabase] SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing.');
     return false;
   }
 
   try {
-    // Test the connection with a simple query
-    const { data, error } = await supabaseAdmin.from('users').select('id').limit(1).maybeSingle();
-
-    // If we get an error that's not "table doesn't exist", connection is bad
+    const { error } = await supabaseAdmin.from('users').select('id').limit(1).maybeSingle();
     if (error) {
-      // Check if it's a "table not found" error - this means connection works but tables don't exist
       if (error.message?.includes('relation') || error.code === 'PGRST116') {
-        // Connection works, tables don't exist yet
         supabaseHealthy = true;
-        console.log('[Supabase] Connected but tables not found - using in-memory storage');
+        console.warn('[Supabase] Connected, but expected tables were not found. Run SQL migrations.');
         return true;
       }
-      // Real connection error
-      console.log('[Supabase] Connection failed:', error.message);
+      console.error('[Supabase] Connection failed:', error.message);
       supabaseHealthy = false;
       return false;
     }
@@ -52,13 +46,12 @@ export async function initSupabase() {
     console.log('[Supabase] Connected successfully');
     return true;
   } catch (err) {
-    console.log('[Supabase] Init error:', err.message);
+    console.error('[Supabase] Init error:', err.message);
     supabaseHealthy = false;
     return false;
   }
 }
 
-// Initialize on load
 initSupabase().catch(console.error);
 
 export default supabaseAdmin;

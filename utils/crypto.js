@@ -25,3 +25,13 @@ export function addDays(msOrDate, days) {
   return new Date(base + days * 24 * 60 * 60 * 1000);
 }
 
+export function verifyHmacSignature(payloadStringOrBuffer, signature, secret) {
+  if (!secret || !signature) return false;
+  const expectedHex = crypto.createHmac("sha256", secret).update(payloadStringOrBuffer).digest("hex");
+  const expectedBuf = Buffer.from(expectedHex, "utf8");
+  const actualBuf = Buffer.from(String(signature), "utf8");
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
+
+

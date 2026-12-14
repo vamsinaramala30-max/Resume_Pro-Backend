@@ -1,26 +1,43 @@
-import AppError from "../shared/errors/AppError.js";
-import { users } from "../lib/db.js";
-import { isActivePremium, isOwnerEmail } from "../utils/premium.js";
+import AppError from '../shared/errors/AppError.js';
+import { users } from '../lib/db.js';
+import { isActivePremium } from '../utils/premium.js';
 
 export default async function isPremium(req, res, next) {
   try {
     const userId = req.user?.id;
     if (!userId) {
-      throw new AppError({ statusCode: 401, code: "UNAUTHENTICATED", message: "Authentication required" });
+      throw new AppError({
+        statusCode: 401,
+        code: 'UNAUTHENTICATED',
+        message: 'Authentication required',
+        expose: true,
+      });
     }
 
-    const user = await users.findById(userId);
+    const user = req.dbUser || (await users.findById(userId));
     if (!user) {
-      throw new AppError({ statusCode: 401, code: "UNAUTHENTICATED", message: "User not found" });
+      throw new AppError({
+        statusCode: 401,
+        code: 'UNAUTHENTICATED',
+        message: 'User not found',
+        expose: true,
+      });
     }
 
-    if (isOwnerEmail(user.email) || isActivePremium(user)) {
+    if (isActivePremium(user)) {
+      req.dbUser = user;
       return next();
     }
 
-    return res.status(403).json({ error: "Premium required" });
+    return next(
+      new AppError({
+        statusCode: 403,
+        code: 'PREMIUM_REQUIRED',
+        message: 'Pro subscription required for this feature.',
+        expose: true,
+      })
+    );
   } catch (err) {
     next(err);
   }
 }
-

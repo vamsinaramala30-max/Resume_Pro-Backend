@@ -7,19 +7,30 @@ import crypto from "crypto";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Initialize Resend client
-const resendKey = process.env.RESEND_API_KEY;
-const resend = resendKey ? new Resend(resendKey) : null;
+// Initialize Resend client dynamically so env changes/import order never cause stale state
+function getResendConfig() {
+  const resendKey = process.env.RESEND_API_KEY;
+  const isPlaceholder =
+    !resendKey ||
+    resendKey.startsWith("re_12345") ||
+    resendKey === "your_resend_api_key" ||
+    resendKey === "re_your_resend_api_key";
+  return {
+    resendKey,
+    isConfigured: !isPlaceholder,
+    client: !isPlaceholder ? new Resend(resendKey) : null,
+  };
+}
 
 // Log email configuration status on startup
+const startupConfig = getResendConfig();
 console.log("[email] ========== EMAIL SERVICE CONFIG ==========");
-console.log("[email] RESEND_API_KEY configured:", !!resendKey);
-if (!resendKey) {
-  console.warn("[email] WARNING: No RESEND_API_KEY found in environment!");
+console.log("[email] RESEND_API_KEY configured:", startupConfig.isConfigured);
+if (!startupConfig.isConfigured) {
+  console.warn("[email] WARNING: No valid RESEND_API_KEY found in environment!");
   console.warn("[email] Emails will NOT be delivered. Set RESEND_API_KEY in your .env file.");
 } else {
-  // Log masked key for debugging
-  const maskedKey = resendKey.substring(0, 8) + "..." + resendKey.substring(resendKey.length - 4);
+  const maskedKey = startupConfig.resendKey.substring(0, 8) + "..." + startupConfig.resendKey.substring(startupConfig.resendKey.length - 4);
   console.log("[email] RESEND_API_KEY:", maskedKey);
 }
 console.log("[email] EMAIL_FROM:", process.env.EMAIL_FROM || "onboarding@resend.dev");
@@ -48,8 +59,8 @@ export async function sendVerifyEmailOtp({ toEmail, otp }) {
   console.log("[email] ===== SEND VERIFY EMAIL OTP =====");
   console.log("[email] To:", toEmail);
 
-  const isMock = !resend || !resendKey || resendKey.startsWith("re_12345") || resendKey === "your_resend_api_key";
-  if (isMock) {
+  const { client: resend, isConfigured } = getResendConfig();
+  if (!isConfigured || !resend) {
     // Preserve API contract (caller expects success/error), but do not silently succeed.
     // Throw so the auth route can return EMAIL_DELIVERY_FAILED.
     throw new Error('Email provider not configured (RESEND_API_KEY missing/placeholder).');
@@ -86,8 +97,8 @@ export async function sendSubscriptionConfirmationEmail({ toEmail, name }) {
   console.log("[email] ===== SEND SUBSCRIPTION CONFIRMATION =====");
   console.log("[email] To:", toEmail);
 
-  const isMock = !resend || !resendKey || resendKey.startsWith("re_12345") || resendKey === "your_resend_api_key";
-  if (isMock) {
+  const { client: resend, isConfigured } = getResendConfig();
+  if (!isConfigured || !resend) {
     throw new Error('Email provider not configured (RESEND_API_KEY missing/placeholder).');
   }
 
@@ -123,8 +134,8 @@ export async function sendForgotPasswordOtp({ toEmail, otp }) {
   console.log("[email] ===== SEND FORGOT PASSWORD OTP =====");
   console.log("[email] To:", toEmail);
 
-  const isMock = !resend || !resendKey || resendKey.startsWith("re_12345") || resendKey === "your_resend_api_key";
-  if (isMock) {
+  const { client: resend, isConfigured } = getResendConfig();
+  if (!isConfigured || !resend) {
     throw new Error('Email provider not configured (RESEND_API_KEY missing/placeholder).');
   }
 

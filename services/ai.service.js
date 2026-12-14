@@ -1,105 +1,69 @@
-
-
-
 // AI Resume Assistant Service - OpenAI Integration
 import OpenAI from 'openai';
 import { getSystemPrompt } from './prompt.service.js';
-import { analyzeSection as analyzeResumeSection, getSuggestions } from './resume.service.js';
-
 
 let openai = null;
 
-// Debug log the API key status on startup
-console.log('[AI Service] Checking OPENAI_API_KEY...');
-console.log('[AI Service] OPENAI_API_KEY exists:', !!process.env.OPENAI_API_KEY);
-console.log('[AI Service] OPENAI_API_KEY prefix:', process.env.OPENAI_API_KEY?.substring(0, 15) || 'NOT FOUND');
-
-// Check if AI is configured
 export function isAIConfigured() {
-  const configured = !!process.env.OPENAI_API_KEY;
-  console.log('[AI Service] isAIConfigured:', configured);
-  return configured;
+  const apiKey = process.env.OPENAI_API_KEY;
+  return Boolean(apiKey && apiKey.trim().startsWith('sk-'));
 }
 
 function getClient() {
   if (!openai) {
     const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      console.error('[AI Service] No API key found!');
-      // Return null instead of throwing - lets caller handle gracefully
+    if (!apiKey || !apiKey.trim().startsWith('sk-')) {
       return null;
     }
-
-    // Accept both legacy and project-style keys:
-    // - sk-xxxxxxxx
-    // - sk-proj-xxxxxxxx
-    if (!apiKey.startsWith('sk-')) {
-      console.error('[AI Service] Invalid API key format - expected to start with sk-');
-      return null;
-    }
-
-
-    try {
-      openai = new OpenAI({ apiKey });
-      console.log('[AI Service] OpenAI client initialized');
-    } catch (err) {
-      console.error('[AI Service] Failed to initialize OpenAI:', err.message);
-      return null;
-    }
+    openai = new OpenAI({ apiKey: apiKey.trim() });
   }
   return openai;
 }
 
-// Chat completion with system prompt
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function chat(messages, resumeContext = {}) {
-  console.log('[AI Service] chat() called with', messages?.length || 0, 'messages');
+function getModelCandidates() {
+  return Array.from(
+    new Set([process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini', 'gpt-4o-mini', 'gpt-4o'].filter(Boolean))
+  );
+}
 
+export async function chatWithUsage(messages, resumeContext = {}, { jsonMode = false, maxTokens = 1000 } = {}) {
   const client = getClient();
   if (!client) {
-    console.error('[AI Service] No client - API key missing or invalid');
-    throw new Error('AI service is unavailable. Please configure OPENAI_API_KEY.');
+    const err = new Error('AI service is unavailable. Please configure OPENAI_API_KEY.');
+    err.statusCode = 503;
+    throw err;
   }
 
   const systemPrompt = getSystemPrompt(resumeContext);
+  const chatMessages = [{ role: 'system', content: systemPrompt }, ...messages];
 
-  const chatMessages = [
-    { role: 'system', content: systemPrompt },
-    ...messages
-  ];
-
-  console.log('[AI Service] Calling OpenAI API...');
-
-  const maxRetries = Number(process.env.OPENAI_RATE_LIMIT_RETRIES || 3);
+  const maxRetries = Number(process.env.OPENAI_RATE_LIMIT_RETRIES || 2);
   const baseDelayMs = Number(process.env.OPENAI_RATE_LIMIT_BASE_DELAY_MS || 750);
 
   let lastErr;
-
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timeoutMs = Number(process.env.OPENAI_REQUEST_TIMEOUT_MS || 30000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
-      const controller = new AbortController();
-      const timeoutMs = Number(process.env.OPENAI_REQUEST_TIMEOUT_MS || 30000);
-      const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
-      // Try preferred model first; fallback for model/access issues
-      const modelCandidates = [
-        process.env.OPENAI_CHAT_MODEL || 'gpt-4o',
-        'gpt-4o-mini'
-      ].filter(Boolean);
-
       let response;
+      let usedModel = getModelCandidates()[0];
       let lastModelErr;
 
-      for (const model of modelCandidates) {
+      for (const model of getModelCandidates()) {
+        usedModel = model;
         try {
           response = await client.chat.completions.create({
             model,
             messages: chatMessages,
-            temperature: 0.7,
-            max_tokens: 1000,
+            temperature: 0.6,
+            max_tokens: maxTokens,
+            ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
             signal: controller.signal,
           });
           break;
@@ -111,190 +75,164 @@ export async function chat(messages, resumeContext = {}) {
             msg.includes('model') ||
             msg.includes('not found') ||
             msg.includes('does not exist') ||
-            msg.includes('permission') ||
-            msg.includes('access') ||
             status === 404 ||
             status === 403;
-
           if (!isModelProblem) throw modelErr;
-          // Otherwise try next model
         }
       }
-
-      if (!response) {
-        throw lastModelErr || new Error('No AI response');
-      }
-
 
       clearTimeout(timeout);
 
-      console.log('[AI Service] Response received');
-
-      if (!response.choices || response.choices.length === 0) {
-        console.error('[AI Service] No choices in response');
-        throw new Error('Empty response from AI');
+      if (!response) {
+        throw lastModelErr || new Error('No AI response received');
       }
 
-      const content = response.choices[0]?.message?.content;
+      const content = response.choices?.[0]?.message?.content;
       if (!content) {
-        console.error('[AI Service] No content in response choice');
         throw new Error('Empty response from AI');
       }
 
-      return content;
+      return {
+        content,
+        model: response.model || usedModel,
+        usage: {
+          promptTokens: response.usage?.prompt_tokens || 0,
+          completionTokens: response.usage?.completion_tokens || 0,
+        },
+      };
     } catch (err) {
+      clearTimeout(timeout);
       lastErr = err;
 
-      console.error('[AI Service] OpenAI API error:', {
-        message: err?.message,
-        name: err?.name,
-        status: err?.status,
-        code: err?.code,
-      });
-
-      if (err?.name === 'AbortError') {
-        throw new Error('AI request timed out. Please try again.');
+      if (err?.name === 'AbortError' || err?.name === 'APIUserAbortError' || controller.signal.aborted) {
+        const timeoutErr = new Error('AI request timed out. Please try again.');
+        timeoutErr.statusCode = 504;
+        throw timeoutErr;
       }
 
       const isRateLimit = err?.message?.toLowerCase?.().includes('rate_limit') || err?.status === 429;
+      if (isRateLimit && attempt < maxRetries) {
+        const waitMs = baseDelayMs * 2 ** attempt + Math.floor(Math.random() * 200);
+        await sleep(waitMs);
+        continue;
+      }
 
       if (isRateLimit) {
-        // retry with backoff only for rate-limits
-        if (attempt < maxRetries) {
-          const exp = 2 ** attempt;
-          const jitter = Math.floor(Math.random() * 250);
-          const waitMs = baseDelayMs * exp + jitter;
-          console.warn('[AI Service] Rate limited - retrying', { attempt: attempt + 1, maxRetries, waitMs });
-          await sleep(waitMs);
-          continue;
-        }
-
-        const rateErr = new Error('Rate limit exceeded. Please try again later.');
-        rateErr.status = 429;
+        const rateErr = new Error('AI rate limit exceeded. Please try again shortly.');
+        rateErr.statusCode = 429;
         throw rateErr;
       }
 
-      if (err?.message?.toLowerCase?.().includes('invalid api key') || err?.message?.toLowerCase?.().includes('authentication')) {
-        throw new Error('Invalid OpenAI API key. Please check OPENAI_API_KEY.');
-      }
-
-      throw new Error(err?.message || 'Unable to get AI response');
+      throw err;
     }
   }
 
-  // Should never reach due to throw in loop, but keep safe.
-  throw new Error(lastErr?.message || 'Unable to get AI response');
-
+  throw lastErr || new Error('Unable to get AI response');
 }
-// Streaming chat for real-time responses
-export async function* streamChat(messages, resumeContext = {}) {
+
+export async function chat(messages, resumeContext = {}) {
+  const result = await chatWithUsage(messages, resumeContext);
+  return result.content;
+}
+
+export async function* streamChat(messages, resumeContext = {}, { signal } = {}) {
   const client = getClient();
   if (!client) {
     throw new Error('AI service is unavailable. Please configure OPENAI_API_KEY.');
   }
 
   const systemPrompt = getSystemPrompt(resumeContext);
-  
-  const chatMessages = [
-    { role: 'system', content: systemPrompt },
-    ...messages
-  ];
+  const chatMessages = [{ role: 'system', content: systemPrompt }, ...messages];
+  const model = getModelCandidates()[0];
 
   const stream = await client.chat.completions.create({
-    model: 'gpt-4o',
+    model,
     messages: chatMessages,
-    temperature: 0.7,
+    temperature: 0.6,
     max_tokens: 1000,
     stream: true,
+    signal,
   });
 
   for await (const chunk of stream) {
-    const content = chunk.choices[0]?.delta?.content;
+    const content = chunk.choices?.[0]?.delta?.content;
     if (content) {
       yield content;
     }
   }
 }
 
-// Improve/rewrite resume content
 export async function improveContent(content, section, context = {}) {
-  const prompt = getImprovementPrompt(content, section, context);
-  return chat([{ role: 'user', content: prompt }], context);
+  const sectionGuides = {
+    summary: 'Rewrite this into a compelling 2-4 sentence professional summary focused on measurable impact and role alignment. Avoid first-person pronouns.',
+    experience: 'Rewrite these bullet points into concise, high-impact achievement statements starting with strong action verbs and quantifiable metrics where realistic.',
+    skills: 'Organize and refine these skills into clean, ATS-recognized comma-separated categories.',
+    projects: 'Rewrite this project description using concise problem -> action -> measurable outcome bullets.',
+    education: 'Refine this education entry cleanly with relevant coursework or academic honors.',
+    other: 'Improve this resume content to be crisp, recruiter-ready, and ATS-friendly.',
+  };
+
+  const prompt = `${sectionGuides[section] || sectionGuides.other}
+
+Current content:
+${content}
+
+Return ONLY the improved resume text ready to paste directly into the resume field (no conversational filler).`;
+
+  return chatWithUsage([{ role: 'user', content: prompt }], context);
 }
 
-// ATS analysis
-export async function analyzeATS(resumeData) {
-  const prompt = `Analyze this resume for ATS optimization. Return a JSON object with:
-- atsScore (0-100)
-- keywords (array of found/missing keywords)
-- suggestions (array of improvements)
-- readabilityScore
+export async function analyzeATS(resumeData, jobDescription = '') {
+  const prompt = `Analyze this resume for ATS optimization${jobDescription ? ' against the target job description' : ''}.
+Return a valid JSON object ONLY with keys:
+- atsScore (integer 0-100)
+- readabilityScore (integer 0-100)
+- matchedKeywords (string[])
+- missingKeywords (string[])
+- suggestions (string[])
 
-Resume data: ${JSON.stringify(resumeData)}
+Resume data:
+${JSON.stringify(resumeData).slice(0, 12000)}
+${jobDescription ? `\nTarget Job Description:\n${String(jobDescription).slice(0, 4000)}` : ''}`;
 
-Respond in JSON format only.`;
+  const result = await chatWithUsage([{ role: 'user', content: prompt }], {}, { jsonMode: true, maxTokens: 900 });
 
-  
-  const response = await chat([{ role: 'user', content: prompt }], {});
-  
   try {
-    return JSON.parse(response);
+    const parsed = JSON.parse(result.content);
+    return { ...parsed, _meta: { model: result.model, usage: result.usage } };
   } catch {
-    return { atsScore: 70, keywords: [], suggestions: ['Unable to parse ATS analysis'], readabilityScore: 75 };
+    return {
+      atsScore: 70,
+      readabilityScore: 75,
+      matchedKeywords: [],
+      missingKeywords: [],
+      suggestions: ['Unable to parse structured ATS analysis. Please try again.'],
+      _meta: { model: result.model, usage: result.usage },
+    };
   }
 }
 
-// Generate summary
 export async function generateSummary(userProfile) {
-  const prompt = `Create a professional 2-4 sentence summary for a resume.
+  const prompt = `Create a crisp 2-4 sentence professional resume summary tailored to this profile.
+Profile: ${JSON.stringify(userProfile).slice(0, 6000)}
+Rules: Highlight experience, core skills, and measurable impact. Avoid first-person pronouns. Return ONLY the summary text.`;
 
-User profile: ${JSON.stringify(userProfile)}
-
-Rules:
-- Highlight experience, skills, and achievements
-- Be concise and impactful
-- Use recruiter-friendly language
-- Include measurable outcomes if available`;
-
-  return chat([{ role: 'user', content: prompt }], userProfile);
+  return chatWithUsage([{ role: 'user', content: prompt }], userProfile);
 }
 
-// Suggest achievement metrics
 export async function suggestMetrics(role, industry) {
-  const prompt = `Suggest 5-7 measurable achievement metrics for a ${role} in the ${industry} industry.
-
-For each, provide:
-- A strong action verb
-- The metric/impact
-- Context that makes it quantifiable`;
-
-  return chat([{ role: 'user', content: prompt }], { role, industry });
-}
-
-// Get improvement prompt based on section
-function getImprovementPrompt(content, section, context) {
-  const sectionGuides = {
-    summary: 'Transform this into a compelling professional summary. Focus on achievements and value proposition.',
-    experience: 'Rewrite these bullet points to be achievement-based with metrics. Use strong action verbs.',
-    skills: 'Organize these skills into categories: Technical, Soft Skills, Tools, Languages.',
-    projects: 'Use STAR method (Situation, Task, Action, Result) to describe this project.',
-    education: 'Highlight relevant coursework, achievements, and leadership activities.',
-    other: 'Improve this content for a professional resume.'
-  };
-
-  return `${sectionGuides[section] || sectionGuides.other}
-
-Current content: ${content}
-
-Respond with improved version and brief explanation of changes.`;
+  const prompt = `Suggest 5 concise, quantifiable resume bullet templates for a ${role} in ${industry}. Return a short bulleted list with [X%] / [$Y] placeholders where appropriate.`;
+  return chatWithUsage([{ role: 'user', content: prompt }], { role, industry });
 }
 
 export default {
+  isAIConfigured,
   chat,
+  chatWithUsage,
   streamChat,
   improveContent,
   analyzeATS,
   generateSummary,
   suggestMetrics,
-  getClient
+  getClient,
 };

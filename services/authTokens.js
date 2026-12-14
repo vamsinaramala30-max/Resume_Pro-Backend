@@ -1,5 +1,7 @@
-import jwt from "jsonwebtoken";
-import crypto from "crypto";
+import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import { getCookieOptions } from '../config/security.js';
 
 function requireEnv(name) {
   const v = process.env[name];
@@ -7,57 +9,45 @@ function requireEnv(name) {
   return v;
 }
 
-export const cookieOptions = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production" || process.env.COOKIE_SECURE === "true",
-  sameSite: process.env.COOKIE_SAME_SITE || "strict",
-  maxAge: 7 * 24 * 60 * 60 * 1000,
-  domain: process.env.COOKIE_DOMAIN || undefined,
-};
+export const cookieOptions = getCookieOptions();
 
-export function signAccessToken({ userId, role }) {
-  const secret = requireEnv("JWT_SECRET");
-  const expiresIn = process.env.JWT_ACCESS_TTL || "15m";
-  return jwt.sign({ id: userId, role }, secret, { expiresIn });
-}
-
-export function verifyAccessToken(token) {
-  const secret = requireEnv("JWT_SECRET");
-  return jwt.verify(token, secret);
-}
-
-// Hash a string (for OTP storage)
 export async function hashString(str) {
-  const salt = await import("bcryptjs").then((bcrypt) => bcrypt.genSalt(12));
+  const salt = await bcrypt.genSalt(12);
   return bcrypt.hash(str, salt);
 }
 
-// Create access and refresh tokens
-export function createTokens(userId, email, jwtSecret, refreshSecret) {
+export function createTokens(userId, email, role = 'user', jwtSecretArg, refreshSecretArg, rememberMe = true) {
+  const jwtSecret = jwtSecretArg || requireEnv('JWT_SECRET');
+  const refreshSecret = refreshSecretArg || requireEnv('JWT_REFRESH_SECRET');
+
   const accessToken = jwt.sign(
-    { userId, email },
+    { userId, email, role, type: 'access' },
     jwtSecret,
-    { expiresIn: process.env.JWT_ACCESS_TTL || "15m" }
+    { expiresIn: process.env.JWT_ACCESS_TTL || '15m' }
   );
 
+  const refreshExpiresIn = process.env.JWT_REFRESH_TTL || (rememberMe ? '30d' : '7d');
   const refreshToken = jwt.sign(
-    { userId, email, type: "refresh" },
+    { userId, email, role, type: 'refresh', rememberMe: Boolean(rememberMe), jti: crypto.randomUUID() },
     refreshSecret,
-    { expiresIn: process.env.JWT_REFRESH_TTL || "7d" }
+    { expiresIn: refreshExpiresIn }
   );
 
   return { accessToken, refreshToken };
 }
 
-// Hash token for storage (for refresh token rotation)
 export function hashToken(token) {
-  return crypto.createHash("sha256").update(token).digest("hex");
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
 }
 
-// Clear auth cookies
-export function clearAuthCookies(res) {
-  res.cookie("refreshToken", "", {
-    ...cookieOptions,
-    maxAge: 0,
+export function setRefreshCookie(res, refreshToken, rememberMe = true) {
+  const maxAge = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+  res.cookie('refreshToken', refreshToken, {
+    ...getCookieOptions(),
+    maxAge,
   });
+}
+
+export function clearAuthCookies(res) {
+  res.clearCookie('refreshToken', getCookieOptions());
 }

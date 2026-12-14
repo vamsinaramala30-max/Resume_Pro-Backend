@@ -1,194 +1,249 @@
-import express from "express";
-import { chat, streamChat, improveContent, analyzeATS, generateSummary, suggestMetrics, isAIConfigured } from "../services/ai.service.js";
-import { analyzeSection as analyzeResumeSection, getSuggestions, actionVerbs } from "../services/resume.service.js";
-
+import express from 'express';
+import { z } from 'zod';
+import {
+  chatWithUsage,
+  streamChat,
+  improveContent,
+  analyzeATS,
+  generateSummary,
+  suggestMetrics,
+  isAIConfigured,
+} from '../services/ai.service.js';
+import { analyzeSection as analyzeResumeSection, getSuggestions, actionVerbs } from '../services/resume.service.js';
+import authMiddleware from '../middleware/auth.js';
+import asyncHandler from '../middleware/asyncHandler.js';
+import { validateBody } from '../middleware/validate.js';
+import { aiLimiter } from '../middleware/rateLimiters.js';
+import AppError from '../shared/errors/AppError.js';
+import { users, aiUsageLogs } from '../lib/db.js';
+import { getUserEntitlements } from '../utils/premium.js';
 
 const router = express.Router();
 
-// Health check for AI service
-router.get("/status", (req, res) => {
+// Public AI availability check (no secrets or OpenAI calls)
+router.get('/status', (req, res) => {
   res.json({
+    ok: true,
     available: isAIConfigured(),
-    provider: isAIConfigured() ? 'openai' : null
+    provider: isAIConfigured() ? 'openai' : null,
   });
 });
 
-// Chat endpoint
-router.post("/chat", async (req, res) => {
-  console.log('[AI Route] POST /chat called');
-  console.log('[AI Route] Body:', JSON.stringify(req.body).substring(0, 200));
-
-  try {
-    const { messages, resumeContext } = req.body;
-
-    if (!messages || !Array.isArray(messages)) {
-      console.error('[AI Route] Invalid messages:', messages);
-      return res.status(400).json({ error: "Messages array required" });
-    }
-
-    if (!isAIConfigured()) {
-      console.error('[AI Route] AI not configured');
-      return res.status(503).json({
-        error: "AI assistant is temporarily unavailable",
-        message: "The AI service is not configured. Please contact support or try again later."
-      });
-    }
-
-    console.log('[AI Route] Calling chat()...');
-    const response = await chat(messages, resumeContext || {});
-    console.log('[AI Route] chat() success, response length:', response?.length || 0);
-
-    res.json({ message: response });
-  } catch (err) {
-    console.error('[AI Route] Error:', err.message);
-    console.error('[AI Route] Stack:', err.stack);
-
-    const status = err?.status === 429 ? 429 : (err?.statusCode || 500);
-
-    // Return user-friendly error, not technical details
-    const errorMessage = err.message?.includes('API key')
-      ? "AI service configuration error"
-      : err.message?.includes('rate limit') || err.message?.includes('Rate limit')
-      ? "Rate limit exceeded. Please try again later."
-      : err.message?.includes('unavailable')
-      ? "AI service is temporarily unavailable"
-      : "Unable to get AI response. Please try again.";
-
-    // Ensure status mapping: don't leak internals, but also don't mislabel OpenAI config issues as 500.
-    let mappedStatus = status;
-    const msgLower = (err?.message || '').toLowerCase();
-    const codeLower = (err?.code || '').toLowerCase();
-
-    if (mappedStatus >= 500) {
-      if (msgLower.includes('invalid openai') || msgLower.includes('api key') || codeLower.includes('invalid') || codeLower.includes('authentication')) {
-        mappedStatus = 401;
-      } else if (msgLower.includes('model') || msgLower.includes('not found') || msgLower.includes('permission') || msgLower.includes('access')) {
-        mappedStatus = 503;
-      }
-    }
-
-    res.status(mappedStatus).json({ error: errorMessage, message: err.message });
-  }
-});
-
-
-// Streaming chat endpoint
-router.post("/stream", async (req, res) => {
-  try {
-    const { messages, resumeContext } = req.body;
-    if (!messages || !Array.isArray(messages)) {
-      return res.status(400).json({ error: "Messages array required" });
-    }
-
-    if (!isAIConfigured()) {
-      return res.status(503).json({
-        error: "AI assistant is temporarily unavailable.",
-        message: "Please configure OPENAI_API_KEY to enable AI features."
-      });
-    }
-
-    res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
-    
-    for await (const chunk of streamChat(messages, resumeContext || {})) {
-      res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
-    }
-    res.write("data: [DONE]\n\n");
-    res.end();
-  } catch (err) {
-    console.error("AI stream error:", err.message);
-    res.status(500).json({ error: "AI service error" });
-  }
-});
-
-// Improve content endpoint
-router.post("/improve", async (req, res) => {
-  try {
-    const { content, section, context } = req.body;
-    if (!content) {
-      return res.status(400).json({ error: "Content required" });
-    }
-    const improved = await improveContent(content, section || "other", context || {});
-    res.json({ improved, section });
-  } catch (err) {
-    console.error("AI improve error:", err.message);
-    res.status(500).json({ error: "AI service error" });
-  }
-});
-
-// ATS analysis endpoint
-router.post("/ats", async (req, res) => {
-  try {
-    const { resumeData } = req.body;
-    if (!resumeData) {
-      return res.status(400).json({ error: "Resume data required" });
-    }
-    const analysis = await analyzeATS(resumeData);
-    res.json(analysis);
-  } catch (err) {
-    console.error("ATS analysis error:", err.message);
-    res.status(500).json({ error: "ATS analysis error" });
-  }
-});
-
-// Generate summary endpoint
-router.post("/summary", async (req, res) => {
-  try {
-    const { userProfile } = req.body;
-    if (!userProfile) {
-      return res.status(400).json({ error: "User profile required" });
-    }
-    const summary = await generateSummary(userProfile);
-    res.json({ summary });
-  } catch (err) {
-    console.error("Summary generation error:", err.message);
-    res.status(500).json({ error: "Summary generation error" });
-  }
-});
-
-// Suggest metrics endpoint
-router.post("/metrics", async (req, res) => {
-  try {
-    const { role, industry } = req.body;
-    if (!role) {
-      return res.status(400).json({ error: "Role required" });
-    }
-    const metrics = await suggestMetrics(role, industry || "technology");
-    res.json({ metrics, role, industry });
-  } catch (err) {
-    console.error("Metrics suggestion error:", err.message);
-    res.status(500).json({ error: "Metrics suggestion error" });
-  }
-});
-
-// Resume section analysis
-router.post("/analyze", async (req, res) => {
-  try {
-    const { section, data } = req.body;
-    if (!section) {
-      return res.status(400).json({ error: "Section required" });
-    }
-    const analysis = analyzeResumeSection(section, data);
-    const suggestions = getSuggestions(section, data);
-    res.json({ analysis, suggestions });
-  } catch (err) {
-    console.error("Analysis error:", err.message);
-    res.status(500).json({ error: "Analysis error" });
-  }
-});
-
-// Missing sections detection (disabled - implementation not present)
-router.post("/missing", (req, res) => {
-  res.status(501).json({
-    error: "Not implemented",
-    message: "Missing sections analysis is not available in this build.",
-  });
-});
-
-// Get action verbs
-router.get("/verbs", (req, res) => {
+// Action verbs reference (lightweight static helper)
+router.get('/verbs', (req, res) => {
   res.json(actionVerbs);
 });
+
+async function enforceAiAccessAndQuota(req, res, next) {
+  if (!isAIConfigured()) {
+    return next(
+      new AppError({
+        statusCode: 503,
+        code: 'AI_UNAVAILABLE',
+        message: 'AI assistant is not configured on this server.',
+        expose: true,
+      })
+    );
+  }
+
+  const user = await users.findById(req.user.id);
+  if (!user) {
+    return next(new AppError({ statusCode: 401, code: 'UNAUTHENTICATED', message: 'User not found', expose: true }));
+  }
+
+  const entitlements = getUserEntitlements(user);
+  const dailyLimit = entitlements.aiDailyLimit || 10;
+
+  try {
+    const usedToday = await aiUsageLogs.countTodayByUser(user.id);
+    if (usedToday >= dailyLimit) {
+      return next(
+        new AppError({
+          statusCode: 429,
+          code: 'AI_QUOTA_EXCEEDED',
+          message: `Daily AI limit reached (${dailyLimit} requests/day). Upgrade to Pro for higher limits.`,
+          expose: true,
+        })
+      );
+    }
+  } catch {
+    // Allow if ai_usage_logs table is not yet migrated; rate limiter still protects route
+  }
+
+  req.dbUser = user;
+  next();
+}
+
+async function logAiUsage(userId, endpoint, result) {
+  try {
+    await aiUsageLogs.record({
+      userId,
+      endpoint,
+      model: result?.model || 'gpt-4o-mini',
+      promptTokens: result?.usage?.promptTokens || 0,
+      completionTokens: result?.usage?.completionTokens || 0,
+      status: 'success',
+    });
+  } catch {
+    // Best-effort logging
+  }
+}
+
+const messageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string().trim().min(1).max(4000),
+});
+
+const chatBodySchema = z.object({
+  messages: z.array(messageSchema).min(1).max(20),
+  resumeContext: z.record(z.string(), z.unknown()).optional(),
+});
+
+// Chat endpoint (authenticated + rate-limited + quota-enforced)
+router.post(
+  '/chat',
+  authMiddleware,
+  aiLimiter,
+  validateBody(chatBodySchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  asyncHandler(async (req, res) => {
+    const { messages, resumeContext } = req.body;
+    const result = await chatWithUsage(messages, resumeContext || {});
+    await logAiUsage(req.user.id, 'chat', result);
+    res.json({ ok: true, message: result.content });
+  })
+);
+
+// Streaming chat endpoint
+router.post(
+  '/stream',
+  authMiddleware,
+  aiLimiter,
+  validateBody(chatBodySchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  async (req, res, next) => {
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const { messages, resumeContext } = req.body;
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+
+      for await (const chunk of streamChat(messages, resumeContext || {}, { signal: controller.signal })) {
+        res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
+      }
+      res.write('data: [DONE]\n\n');
+      res.end();
+      await logAiUsage(req.user.id, 'stream', { model: process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini' });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (!res.headersSent) return next(err);
+      res.write(`data: ${JSON.stringify({ error: 'AI stream interrupted' })}\n\n`);
+      res.end();
+    }
+  }
+);
+
+// Improve content endpoint
+const improveSchema = z.object({
+  content: z.string().trim().min(2).max(5000),
+  section: z.string().trim().max(40).optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
+});
+
+router.post(
+  '/improve',
+  authMiddleware,
+  aiLimiter,
+  validateBody(improveSchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  asyncHandler(async (req, res) => {
+    const { content, section = 'other', context = {} } = req.body;
+    const result = await improveContent(content, section, context);
+    await logAiUsage(req.user.id, 'improve', result);
+    res.json({ ok: true, improved: result.content, section });
+  })
+);
+
+// ATS analysis endpoint
+const atsSchema = z.object({
+  resumeData: z.record(z.string(), z.unknown()),
+  jobDescription: z.string().max(8000).optional(),
+});
+
+router.post(
+  '/ats',
+  authMiddleware,
+  aiLimiter,
+  validateBody(atsSchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  asyncHandler(async (req, res) => {
+    const { resumeData, jobDescription = '' } = req.body;
+    const analysis = await analyzeATS(resumeData, jobDescription);
+    await logAiUsage(req.user.id, 'ats', analysis._meta);
+    const { _meta, ...payload } = analysis;
+    res.json({ ok: true, ...payload });
+  })
+);
+
+// Generate summary endpoint
+const summarySchema = z.object({
+  userProfile: z.record(z.string(), z.unknown()),
+});
+
+router.post(
+  '/summary',
+  authMiddleware,
+  aiLimiter,
+  validateBody(summarySchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  asyncHandler(async (req, res) => {
+    const result = await generateSummary(req.body.userProfile);
+    await logAiUsage(req.user.id, 'summary', result);
+    res.json({ ok: true, summary: result.content });
+  })
+);
+
+// Suggest metrics endpoint
+const metricsSchema = z.object({
+  role: z.string().trim().min(1).max(120),
+  industry: z.string().trim().max(120).optional(),
+});
+
+router.post(
+  '/metrics',
+  authMiddleware,
+  aiLimiter,
+  validateBody(metricsSchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  asyncHandler(async (req, res) => {
+    const { role, industry = 'technology' } = req.body;
+    const result = await suggestMetrics(role, industry);
+    await logAiUsage(req.user.id, 'metrics', result);
+    res.json({ ok: true, metrics: result.content, role, industry });
+  })
+);
+
+// Deterministic resume section analysis (authenticated)
+const analyzeSchema = z.object({
+  section: z.string().trim().min(1).max(40),
+  data: z.unknown(),
+});
+
+router.post(
+  '/analyze',
+  authMiddleware,
+  validateBody(analyzeSchema),
+  asyncHandler(async (req, res) => {
+    const { section, data } = req.body;
+    const analysis = analyzeResumeSection(section, data);
+    const suggestions = getSuggestions(section, data);
+    res.json({ ok: true, analysis, suggestions });
+  })
+);
 
 export default router;

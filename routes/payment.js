@@ -1,90 +1,95 @@
-import express from "express";
-import crypto from "crypto";
-import authMiddleware from "../middleware/auth.js";
-import { validateBody } from "../middleware/validate.js";
-import { z } from "zod";
-import AppError from "../shared/errors/AppError.js";
-
-import { users, payments } from "../lib/db.js";
-
-import { getRazorpayClient, getRazorpayWebhookSecret, isRazorpayConfigured } from "../config/razorpay.js";
-import { addDaysFromNow, getPlanFromBody } from "../utils/subscriptions.js";
-import { getEffectiveUserResponse } from "../utils/premium.js";
-
-import logEvent from "../shared/logging/logger.js";
-import rawBodyJsonMiddleware from "../middleware/rawBodyJson.js";
-
+import express from 'express';
+import crypto from 'crypto';
+import { z } from 'zod';
+import authMiddleware from '../middleware/auth.js';
+import asyncHandler from '../middleware/asyncHandler.js';
+import { validateBody } from '../middleware/validate.js';
+import AppError from '../shared/errors/AppError.js';
+import { users, payments } from '../lib/db.js';
+import { getRazorpayClient, getRazorpayWebhookSecret, isRazorpayConfigured } from '../config/razorpay.js';
+import { getBillingConfig, resolveCheckoutPlan } from '../config/plans.js';
+import { addDaysFromNow } from '../utils/subscriptions.js';
+import { verifyHmacSignature } from '../utils/crypto.js';
+import { getEffectiveUserResponse, isActivePremium } from '../utils/premium.js';
+import logEvent from '../shared/logging/logger.js';
+import rawBodyJsonMiddleware from '../middleware/rawBodyJson.js';
 
 const router = express.Router();
-const razorpay = getRazorpayClient();
 
-// Middleware to check if Razorpay is configured
 function requireRazorpay(req, res, next) {
   if (!isRazorpayConfigured()) {
-    return res.status(503).json({
-      error: "PAYMENT_UNAVAILABLE",
-      message: "Payment processing is not configured. Please set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.",
-    });
+    return next(
+      new AppError({
+        statusCode: 503,
+        code: 'PAYMENT_UNAVAILABLE',
+        message: 'Payment processing is not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.',
+        expose: true,
+      })
+    );
   }
   next();
 }
 
+// ===== Public Plan Catalog (Single Source of Truth) =====
+router.get('/plans', (req, res) => {
+  const billing = getBillingConfig();
+  res.json({
+    ok: true,
+    currency: billing.currency,
+    symbol: billing.symbol,
+    locale: billing.locale,
+    razorpayEnabled: isRazorpayConfigured(),
+    limits: billing.limits,
+    plans: Object.values(billing.plans),
+  });
+});
+
 // ===== Create order =====
 const createOrderSchema = z.object({
-  plan: z.string().min(2).max(10),
+  plan: z.string().min(2).max(20),
 });
 
 router.post(
-  "/create-order",
+  '/create-order',
   requireRazorpay,
   authMiddleware,
   validateBody(createOrderSchema),
-  async (req, res, next) => {
-    try {
-      const user = await users.findById(req.user.id);
-      if (!user) {
-        throw new AppError({
-          statusCode: 401,
-          code: "UNAUTHENTICATED",
-          message: "User not found",
-        });
-      }
-
-      const plan = getPlanFromBody(req.body.plan);
-      if (!plan) {
-        throw new AppError({ statusCode: 400, code: "INVALID_PLAN", message: "Invalid plan" });
-      }
-
-      if (plan !== "PRO") {
-        throw new AppError({
-          statusCode: 400,
-          code: "PLAN_NOT_SUPPORTED",
-          message: "Only PRO is supported at the moment",
-        });
-      }
-
-      const amountPaise = Number(process.env.PRO_PRICE_PAISE || "99900");
-      const currency = process.env.RAZORPAY_CURRENCY || "INR";
-
-      const order = await razorpay.orders.create({
-        amount: amountPaise,
-        currency,
-        receipt: `rcpt_${req.user.id}_${Date.now()}`,
-        notes: { userId: req.user.id, plan },
-      });
-
-      return res.json({
-        ok: true,
-        orderId: order.id,
-        amount: order.amount,
-        currency: order.currency,
-        razorpayKey: process.env.RAZORPAY_KEY_ID,
-        plan,
-      });
-    } catch (err) {
-      next(err);
+  asyncHandler(async (req, res) => {
+    const user = await users.findById(req.user.id);
+    if (!user) {
+      throw new AppError({ statusCode: 401, code: 'UNAUTHENTICATED', message: 'User not found', expose: true });
     }
-  }
+
+    const planConfig = resolveCheckoutPlan(req.body.plan);
+    if (!planConfig) {
+      throw new AppError({ statusCode: 400, code: 'INVALID_PLAN', message: 'Invalid or unsupported plan', expose: true });
+    }
+
+    const razorpay = getRazorpayClient();
+    const order = await razorpay.orders.create({
+      amount: planConfig.amountMinor,
+      currency: planConfig.currency,
+      receipt: `rcpt_${req.user.id.slice(0, 8)}_${Date.now()}`,
+      notes: {
+        userId: req.user.id,
+        plan: planConfig.dbPlan,
+        planId: planConfig.id,
+        durationDays: String(planConfig.durationDays),
+      },
+    });
+
+    res.json({
+      ok: true,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      razorpayKey: process.env.RAZORPAY_KEY_ID,
+      plan: planConfig.dbPlan,
+      planId: planConfig.id,
+      planName: planConfig.name,
+      durationDays: planConfig.durationDays,
+    });
+  })
 );
 
 // ===== Verify payment after checkout =====
@@ -92,224 +97,282 @@ const verifySchema = z.object({
   order_id: z.string().min(1),
   payment_id: z.string().min(1),
   razorpay_signature: z.string().min(1),
-  plan: z.string().min(2).max(10).optional(),
+  plan: z.string().min(2).max(20).optional(),
 });
 
 router.post(
-  "/verify",
+  '/verify',
   requireRazorpay,
   authMiddleware,
   validateBody(verifySchema),
-  async (req, res, next) => {
-    try {
-      const { order_id, payment_id, razorpay_signature } = req.body;
+  asyncHandler(async (req, res) => {
+    const { order_id, payment_id, razorpay_signature } = req.body;
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!secret) {
+      throw new AppError({ statusCode: 500, code: 'CONFIG_ERROR', message: 'RAZORPAY_KEY_SECRET missing' });
+    }
 
-      const secret = process.env.RAZORPAY_KEY_SECRET;
-      if (!secret) {
-        throw new AppError({ statusCode: 500, code: "CONFIG_ERROR", message: "RAZORPAY_KEY_SECRET missing" });
-      }
+    const body = `${order_id}|${payment_id}`;
+    const valid = verifyHmacSignature(body, razorpay_signature, secret);
+    if (!valid) {
+      throw new AppError({
+        statusCode: 400,
+        code: 'INVALID_SIGNATURE',
+        message: 'Razorpay signature verification failed',
+        expose: true,
+      });
+    }
 
-      const body = `${order_id}|${payment_id}`;
-      const expected = crypto.createHmac("sha256", secret).update(body).digest("hex");
+    const existingPayment = await payments.findOne({ paymentId: payment_id });
+    if (existingPayment && existingPayment.userId !== req.user.id) {
+      throw new AppError({
+        statusCode: 403,
+        code: 'PAYMENT_ALREADY_CLAIMED',
+        message: 'Payment belongs to another account',
+        expose: true,
+      });
+    }
 
-      const valid = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(razorpay_signature));
-      if (!valid) {
+    let authoritativePlan = req.body.plan || 'PRO_MONTHLY';
+    const razorpay = getRazorpayClient();
+    if (razorpay?.orders?.fetch) {
+      try {
+        const order = await razorpay.orders.fetch(order_id);
+        if (order?.notes?.userId && order.notes.userId !== req.user.id) {
+          throw new AppError({
+            statusCode: 403,
+            code: 'ORDER_USER_MISMATCH',
+            message: 'Order does not belong to the authenticated user',
+            expose: true,
+          });
+        }
+        if (order?.notes?.planId) {
+          authoritativePlan = order.notes.planId;
+        }
+      } catch (err) {
+        if (err instanceof AppError) throw err;
         throw new AppError({
-          statusCode: 400,
-          code: "INVALID_SIGNATURE",
-          message: "Razorpay signature verification failed",
+          statusCode: 502,
+          code: 'ORDER_FETCH_FAILED',
+          message: 'Unable to verify order details with Razorpay',
+          expose: true,
         });
       }
-
-      const plan = getPlanFromBody(req.body.plan) || "PRO";
-      if (plan !== "PRO") {
-        throw new AppError({ statusCode: 400, code: "PLAN_NOT_SUPPORTED", message: "Only PRO is supported at the moment" });
-      }
-
-      const now = new Date();
-      const subscriptionEndDate = addDaysFromNow(30);
-
-      // Upsert payment record
-      await payments.upsert(
-        { paymentId: payment_id },
-        {
-          userId: req.user.id,
-          orderId: order_id,
-          paymentId: payment_id,
-          amount: Number(process.env.PRO_PRICE_PAISE || "99900"),
-          currency: process.env.RAZORPAY_CURRENCY || "INR",
-          plan,
-          status: "verified",
-        }
-      );
-
-      // Activate subscription
-      await users.update(req.user.id, {
-        plan,
-        subscriptionStatus: "active",
-        subscriptionStartDate: now,
-        subscriptionEndDate,
-      });
-
-      return res.json({ ok: true, status: "verified", plan, subscriptionEndDate });
-    } catch (err) {
-      next(err);
     }
-  }
+
+    const planConfig = resolveCheckoutPlan(authoritativePlan);
+    if (!planConfig) {
+      throw new AppError({ statusCode: 400, code: 'INVALID_PLAN', message: 'Unsupported plan', expose: true });
+    }
+
+    const now = new Date();
+    const subscriptionEndDate = addDaysFromNow(planConfig.durationDays || 30);
+
+    await payments.upsert(
+      { paymentId: payment_id },
+      {
+        userId: req.user.id,
+        orderId: order_id,
+        paymentId: payment_id,
+        amount: planConfig.amountMinor,
+        currency: planConfig.currency,
+        plan: planConfig.dbPlan,
+        status: 'verified',
+      }
+    );
+
+    const updatedUser = await users.update(req.user.id, {
+      plan: planConfig.dbPlan,
+      subscriptionStatus: 'active',
+      subscriptionStartDate: now.toISOString(),
+      subscriptionEndDate: subscriptionEndDate.toISOString(),
+    });
+
+    res.json({
+      ok: true,
+      status: 'verified',
+      plan: planConfig.dbPlan,
+      planId: planConfig.id,
+      subscriptionEndDate: subscriptionEndDate.toISOString(),
+      user: getEffectiveUserResponse(updatedUser),
+    });
+  })
 );
 
 // ===== Razorpay webhook =====
 router.post(
-  "/webhook",
+  '/webhook',
   rawBodyJsonMiddleware,
-  async (req, res, next) => {
-    try {
-      const webhookSecret = getRazorpayWebhookSecret();
-      const razorpaySig = req.headers["x-razorpay-signature"];
-      const raw = req.rawBody;
+  asyncHandler(async (req, res) => {
+    const webhookSecret = getRazorpayWebhookSecret();
+    const razorpaySig = req.headers['x-razorpay-signature'];
+    const raw = req.rawBody;
 
-      if (!raw) {
-        throw new AppError({ statusCode: 500, code: "WEBHOOK_RAW_BODY_MISSING", message: "Raw body not available" });
-      }
-
-      if (!webhookSecret) {
-        if (process.env.NODE_ENV !== "production") {
-          console.warn(
-            "[razorpay:webhook] RAZORPAY_WEBHOOK_SECRET missing; skipping webhook signature validation."
-          );
-        }
-
-        return res.status(200).json({ received: true, skipped: true });
-      }
-
-      if (!razorpaySig) {
-        throw new AppError({ statusCode: 400, code: "INVALID_WEBHOOK", message: "Missing webhook signature" });
-      }
-
-      const expected = crypto.createHmac("sha256", webhookSecret).update(raw).digest("hex");
-      const valid = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(String(razorpaySig)));
-
-      if (!valid) {
-        throw new AppError({ statusCode: 400, code: "INVALID_WEBHOOK_SIGNATURE", message: "Webhook signature invalid" });
-      }
-
-      const payload = JSON.parse(raw.toString("utf8"));
-      const eventType = payload?.event || payload?.payload?.event;
-      const event = payload?.payload || payload;
-
-      const now = new Date();
-      const subscriptionEndDate = addDaysFromNow(30);
-      const plan = "PRO";
-
-      const paymentId = event?.payment?.entity?.id || event?.payment?.entity?.payment_id || event?.payment?.id || event?.payment_id;
-
-      const userId =
-        event?.payment?.entity?.notes?.userId ||
-        event?.payment?.entity?.notes?.user_id ||
-        event?.subscription?.entity?.notes?.userId ||
-        event?.subscription?.entity?.notes?.user_id;
-
-      if (eventType === "payment.captured" || eventType === "payment.authorized") {
-        if (paymentId) {
-          await payments.upsert({ paymentId }, { plan, status: "verified" });
-        }
-
-        if (userId) {
-          await users.update(userId, {
-            plan,
-            subscriptionStatus: "active",
-            subscriptionStartDate: now,
-            subscriptionEndDate,
-          });
-        }
-
-        return res.status(200).json({ received: true, verified: true, handled: true });
-      }
-
-      if (
-        eventType === "subscription.charged_successfully" ||
-        eventType === "subscription.activated" ||
-        eventType === "subscription.updated"
-      ) {
-        if (userId) {
-          await users.update(userId, {
-            plan,
-            subscriptionStatus: "active",
-            subscriptionStartDate: now,
-            subscriptionEndDate,
-          });
-        }
-
-        return res.status(200).json({ received: true, verified: true, handled: true });
-      }
-
-      if (
-        eventType === "subscription.canceled" ||
-        eventType === "subscription.halted" ||
-        eventType === "subscription.expired"
-      ) {
-        if (userId) {
-          await users.update(userId, { subscriptionStatus: "inactive" });
-        }
-
-        return res.status(200).json({ received: true, verified: true, handled: true });
-      }
-
-      logEvent({ level: "info", message: `[razorpay:webhook] Unhandled event: ${eventType}` });
-      return res.status(200).json({ received: true, verified: true, handled: false });
-    } catch (err) {
-      next(err);
+    if (!raw) {
+      throw new AppError({ statusCode: 500, code: 'WEBHOOK_RAW_BODY_MISSING', message: 'Raw body not available' });
     }
-  }
+
+    if (!webhookSecret) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new AppError({
+          statusCode: 503,
+          code: 'WEBHOOK_NOT_CONFIGURED',
+          message: 'RAZORPAY_WEBHOOK_SECRET is required in production',
+        });
+      }
+      console.warn('[razorpay:webhook] RAZORPAY_WEBHOOK_SECRET missing in non-production; skipping.');
+      return res.status(200).json({ received: true, skipped: true });
+    }
+
+    if (!razorpaySig) {
+      throw new AppError({ statusCode: 400, code: 'INVALID_WEBHOOK', message: 'Missing webhook signature', expose: true });
+    }
+
+    const valid = verifyHmacSignature(raw, razorpaySig, webhookSecret);
+    if (!valid) {
+      throw new AppError({
+        statusCode: 400,
+        code: 'INVALID_WEBHOOK_SIGNATURE',
+        message: 'Webhook signature invalid',
+        expose: true,
+      });
+    }
+
+    const payload = JSON.parse(raw.toString('utf8'));
+    const eventType = payload?.event || payload?.payload?.event;
+    const event = payload?.payload || payload;
+
+    const paymentEntity = event?.payment?.entity || {};
+    const subscriptionEntity = event?.subscription?.entity || {};
+    const notes = paymentEntity.notes || subscriptionEntity.notes || {};
+
+    const paymentId = paymentEntity.id || event?.payment_id;
+    const orderId = paymentEntity.order_id || null;
+    const userId = notes.userId || notes.user_id;
+    const durationDays = Number(notes.durationDays) || 30;
+    const plan = notes.plan === 'TEAM' ? 'TEAM' : 'PRO';
+    const now = new Date();
+    const subscriptionEndDate = addDaysFromNow(durationDays);
+
+    const targetUser = userId ? await users.findById(userId) : null;
+
+    if (eventType === 'payment.captured' || eventType === 'payment.authorized') {
+      if (paymentId && targetUser) {
+        await payments.upsert(
+          { paymentId },
+          {
+            userId: targetUser.id,
+            orderId,
+            paymentId,
+            amount: paymentEntity.amount || getBillingConfig().plans.PRO_MONTHLY.amountMinor,
+            currency: paymentEntity.currency || getBillingConfig().currency,
+            plan,
+            status: 'verified',
+          }
+        );
+      }
+
+      if (targetUser) {
+        await users.update(targetUser.id, {
+          plan,
+          subscriptionStatus: 'active',
+          subscriptionStartDate: now.toISOString(),
+          subscriptionEndDate: subscriptionEndDate.toISOString(),
+        });
+      }
+      return res.status(200).json({ received: true, verified: true, handled: Boolean(targetUser) });
+    }
+
+    if (eventType === 'payment.failed' && paymentId && targetUser) {
+      await payments.upsert(
+        { paymentId },
+        {
+          userId: targetUser.id,
+          orderId,
+          paymentId,
+          amount: paymentEntity.amount || 0,
+          currency: paymentEntity.currency || getBillingConfig().currency,
+          plan,
+          status: 'failed',
+        }
+      );
+      return res.status(200).json({ received: true, verified: true, handled: true });
+    }
+
+    if (
+      eventType === 'subscription.charged_successfully' ||
+      eventType === 'subscription.activated' ||
+      eventType === 'subscription.updated'
+    ) {
+      if (targetUser) {
+        await users.update(targetUser.id, {
+          plan,
+          subscriptionStatus: 'active',
+          subscriptionStartDate: now.toISOString(),
+          subscriptionEndDate: subscriptionEndDate.toISOString(),
+        });
+      }
+      return res.status(200).json({ received: true, verified: true, handled: Boolean(targetUser) });
+    }
+
+    if (
+      eventType === 'subscription.canceled' ||
+      eventType === 'subscription.halted' ||
+      eventType === 'subscription.expired'
+    ) {
+      if (targetUser) {
+        await users.update(targetUser.id, { subscriptionStatus: 'canceled' });
+      }
+      return res.status(200).json({ received: true, verified: true, handled: Boolean(targetUser) });
+    }
+
+    logEvent({ level: 'info', message: `[razorpay:webhook] Unhandled event: ${eventType}` });
+    res.status(200).json({ received: true, verified: true, handled: false });
+  })
 );
 
-// ===== Me =====
-router.get("/me", authMiddleware, async (req, res, next) => {
-  try {
+// ===== Current subscription status =====
+router.get(
+  '/me',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
     const user = await users.findById(req.user.id);
-    return res.json({
+    if (!user) {
+      throw new AppError({ statusCode: 401, code: 'UNAUTHENTICATED', message: 'User not found', expose: true });
+    }
+    res.json({
       ok: true,
       ...getEffectiveUserResponse(user),
-      subscriptionEndDate: user?.subscriptionEndDate || null,
     });
-  } catch (err) {
-    next(err);
-  }
-});
+  })
+);
 
 // ===== Payment history =====
-router.get("/payments/me", authMiddleware, async (req, res, next) => {
-  try {
+router.get(
+  '/payments/me',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
     const userPayments = await payments.find({ userId: req.user.id });
-    return res.json({ ok: true, payments: userPayments });
-  } catch (err) {
-    next(err);
-  }
-});
+    res.json({ ok: true, payments: userPayments });
+  })
+);
 
-// ===== Back-compat endpoint for the existing frontend =====
-router.post("/", authMiddleware, async (req, res, next) => {
-  try {
+// ===== Back-compat endpoint =====
+router.post(
+  '/',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
     const user = await users.findById(req.user.id);
-    const end = user?.subscriptionEndDate ? new Date(user.subscriptionEndDate) : null;
-    const now = new Date();
-
-    const premium =
-      user?.plan === "PRO" &&
-      user?.subscriptionStatus === "active" &&
-      (!end || end.getTime() > now.getTime());
-
-    return res.json({
+    const premium = isActivePremium(user);
+    res.json({
       ok: true,
       userId: req.user.id,
-      status: premium ? "success" : "inactive",
+      status: premium ? 'success' : 'inactive',
       premium,
-      plan: user?.plan || "FREE",
+      plan: user?.plan || 'FREE',
       subscriptionEndDate: user?.subscriptionEndDate || null,
     });
-  } catch (err) {
-    next(err);
-  }
-});
+  })
+);
 
 export default router;
