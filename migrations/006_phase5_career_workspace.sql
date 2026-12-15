@@ -34,18 +34,11 @@ CREATE INDEX IF NOT EXISTS idx_document_folders_user_parent
 
 ALTER TABLE public.document_folders ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'document_folders' AND policyname = 'Service role manages document folders'
-  ) THEN
-    CREATE POLICY "Service role manages document folders"
-      ON public.document_folders FOR ALL
-      USING (auth.jwt() ->> 'role' = 'service_role')
-      WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
-  END IF;
-END $$;
+DROP POLICY IF EXISTS "Service role manages document folders" ON public.document_folders;
+CREATE POLICY "Service role manages document folders"
+  ON public.document_folders FOR ALL
+  USING (auth.jwt() ->> 'role' = 'service_role')
+  WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
 
 -- 2) Extend resumes & cover_letters with non-destructive organization metadata
 ALTER TABLE public.resumes
@@ -91,18 +84,11 @@ CREATE INDEX IF NOT EXISTS idx_career_documents_folder
 
 ALTER TABLE public.career_documents ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'career_documents' AND policyname = 'Service role manages career documents'
-  ) THEN
-    CREATE POLICY "Service role manages career documents"
-      ON public.career_documents FOR ALL
-      USING (auth.jwt() ->> 'role' = 'service_role')
-      WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
-  END IF;
-END $$;
+DROP POLICY IF EXISTS "Service role manages career documents" ON public.career_documents;
+CREATE POLICY "Service role manages career documents"
+  ON public.career_documents FOR ALL
+  USING (auth.jwt() ->> 'role' = 'service_role')
+  WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
 
 -- 4) Version snapshots for Cover Letters and Uploaded Career Documents
 CREATE TABLE IF NOT EXISTS public.document_versions (
@@ -121,18 +107,11 @@ CREATE INDEX IF NOT EXISTS idx_document_versions_entity
 
 ALTER TABLE public.document_versions ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'document_versions' AND policyname = 'Service role manages document versions'
-  ) THEN
-    CREATE POLICY "Service role manages document versions"
-      ON public.document_versions FOR ALL
-      USING (auth.jwt() ->> 'role' = 'service_role')
-      WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
-  END IF;
-END $$;
+DROP POLICY IF EXISTS "Service role manages document versions" ON public.document_versions;
+CREATE POLICY "Service role manages document versions"
+  ON public.document_versions FOR ALL
+  USING (auth.jwt() ->> 'role' = 'service_role')
+  WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
 
 -- 5) Career Profiles (verified career record kept separate from individual resumes)
 CREATE TABLE IF NOT EXISTS public.career_profiles (
@@ -161,18 +140,11 @@ CREATE TABLE IF NOT EXISTS public.career_profiles (
 
 ALTER TABLE public.career_profiles ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'career_profiles' AND policyname = 'Service role manages career profiles'
-  ) THEN
-    CREATE POLICY "Service role manages career profiles"
-      ON public.career_profiles FOR ALL
-      USING (auth.jwt() ->> 'role' = 'service_role')
-      WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
-  END IF;
-END $$;
+DROP POLICY IF EXISTS "Service role manages career profiles" ON public.career_profiles;
+CREATE POLICY "Service role manages career profiles"
+  ON public.career_profiles FOR ALL
+  USING (auth.jwt() ->> 'role' = 'service_role')
+  WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
 
 -- 6) Job Application Tracker
 CREATE TABLE IF NOT EXISTS public.job_applications (
@@ -205,18 +177,11 @@ CREATE INDEX IF NOT EXISTS idx_job_applications_user_status
 
 ALTER TABLE public.job_applications ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'job_applications' AND policyname = 'Service role manages job applications'
-  ) THEN
-    CREATE POLICY "Service role manages job applications"
-      ON public.job_applications FOR ALL
-      USING (auth.jwt() ->> 'role' = 'service_role')
-      WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
-  END IF;
-END $$;
+DROP POLICY IF EXISTS "Service role manages job applications" ON public.job_applications;
+CREATE POLICY "Service role manages job applications"
+  ON public.job_applications FOR ALL
+  USING (auth.jwt() ->> 'role' = 'service_role')
+  WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
 
 -- 7) Interview Management
 CREATE TABLE IF NOT EXISTS public.interviews (
@@ -243,18 +208,11 @@ CREATE INDEX IF NOT EXISTS idx_interviews_user_scheduled
 
 ALTER TABLE public.interviews ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'interviews' AND policyname = 'Service role manages interviews'
-  ) THEN
-    CREATE POLICY "Service role manages interviews"
-      ON public.interviews FOR ALL
-      USING (auth.jwt() ->> 'role' = 'service_role')
-      WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
-  END IF;
-END $$;
+DROP POLICY IF EXISTS "Service role manages interviews" ON public.interviews;
+CREATE POLICY "Service role manages interviews"
+  ON public.interviews FOR ALL
+  USING (auth.jwt() ->> 'role' = 'service_role')
+  WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
 
 -- 8) Career Activity Feed
 CREATE TABLE IF NOT EXISTS public.career_activities (
@@ -273,15 +231,8 @@ CREATE INDEX IF NOT EXISTS idx_career_activities_user_created
 
 ALTER TABLE public.career_activities ENABLE ROW LEVEL SECURITY;
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'career_activities' AND policyname = 'Service role manages career activities'
-  ) THEN
-    CREATE POLICY "Service role manages career activities"
-      ON public.career_activities FOR ALL
-      USING (auth.jwt() ->> 'role' = 'service_role')
-      WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
-  END IF;
-END $$;
+DROP POLICY IF EXISTS "Service role manages career activities" ON public.career_activities;
+CREATE POLICY "Service role manages career activities"
+  ON public.career_activities FOR ALL
+  USING (auth.jwt() ->> 'role' = 'service_role')
+  WITH CHECK (auth.jwt() ->> 'role' = 'service_role');
