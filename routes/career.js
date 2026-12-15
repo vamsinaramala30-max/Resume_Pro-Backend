@@ -55,6 +55,8 @@ import {
   duplicateProtectedDocument,
   removeProtectedDocuments,
   sanitizeDownloadFilename,
+  isPreviewableMimeType,
+  resolveDocumentExtension,
 } from '../services/careerDocument.service.js';
 import {
   recommendResumesForJob,
@@ -107,6 +109,54 @@ async function safeRecordActivity(repo, payload) {
   }
 }
 
+function assertPreviewableMimeType(mimeType) {
+  if (!isPreviewableMimeType(mimeType)) {
+    throw new AppError({
+      statusCode: 415,
+      code: 'PREVIEW_UNSUPPORTED',
+      message: 'Inline preview is only available for PDF, JPEG, PNG, WebP, TXT, and Markdown files. Please download this file instead.',
+      expose: true,
+    });
+  }
+}
+
+function sendProtectedDocumentResponse(res, { buffer, fileName, mimeType, inline = false }) {
+  const safeName = sanitizeDownloadFilename(fileName, 'document');
+  const rawType = mimeType || 'application/octet-stream';
+
+  if (inline) {
+    assertPreviewableMimeType(rawType);
+    const contentType =
+      rawType === 'text/plain' || rawType === 'text/markdown' ? `${rawType}; charset=utf-8` : rawType;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  } else {
+    res.setHeader('Content-Type', rawType);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+  }
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(buffer);
+}
+
+function coverLetterSnapshotMatches(letter, snap) {
+  if (!letter || !snap || typeof snap !== 'object') return false;
+  const normHighlights = (arr) => JSON.stringify(Array.isArray(arr) ? arr : []);
+  return (
+    (letter.title ?? '') === (snap.title ?? '') &&
+    (letter.targetRole ?? '') === (snap.targetRole ?? '') &&
+    (letter.companyName ?? '') === (snap.companyName ?? '') &&
+    (letter.tone ?? '') === (snap.tone ?? '') &&
+    (letter.subject ?? '') === (snap.subject ?? '') &&
+    (letter.greeting ?? '') === (snap.greeting ?? '') &&
+    (letter.body ?? '') === (snap.body ?? '') &&
+    (letter.signOff ?? '') === (snap.signOff ?? '') &&
+    normHighlights(letter.highlightsUsed) === normHighlights(snap.highlightsUsed)
+  );
+}
+
 export function createCareerRouter(deps = {}) {
   const repos = {
     users: deps.users || users,
@@ -126,7 +176,7 @@ export function createCareerRouter(deps = {}) {
     upload: deps.uploadProtectedDocument || ((opts) => uploadProtectedDocument({ ...opts, storageClient })),
     download: deps.downloadProtectedDocument || ((opts) => downloadProtectedDocument({ ...opts, storageClient })),
     duplicate: deps.duplicateProtectedDocument || ((opts) => duplicateProtectedDocument({ ...opts, storageClient })),
-    remove: deps.removeProtectedDocuments || ((paths) => removeProtectedDocuments(paths, storageClient)),
+    remove: deps.removeProtectedDocuments || ((paths, opts) => removeProtectedDocuments(paths, storageClient, opts)),
   };
   const aiHelpers = {
     isConfigured: deps.isAIConfigured || isAIConfigured,
@@ -998,36 +1048,64 @@ export function createCareerRouter(deps = {}) {
           throw new AppError({ statusCode: 404, code: 'VERSION_NOT_FOUND', message: 'Version not found.', expose: true });
         }
 
-        // Backup current state before restoring
-        await repos.documentVersions.create({
-          userId: req.user.id,
-          entityType: 'cover_letter',
-          entityId: existing.id,
-          label: 'Pre-restore backup',
-          snapshot: {
-            title: existing.title,
-            targetRole: existing.targetRole,
-            companyName: existing.companyName,
-            tone: existing.tone,
-            subject: existing.subject,
-            greeting: existing.greeting,
-            body: existing.body,
-            signOff: existing.signOff,
-            highlightsUsed: existing.highlightsUsed,
-          },
-        });
+        const existingVersions = await repos.documentVersions.listByEntity(
+          req.user.id,
+          'cover_letter',
+          existing.id,
+          { limit: null }
+        );
+        const alreadyBackedUp = (existingVersions || []).some((v) =>
+          coverLetterSnapshotMatches(existing, v.snapshot)
+        );
+        if (!alreadyBackedUp) {
+          await repos.documentVersions.create({
+            userId: req.user.id,
+            entityType: 'cover_letter',
+            entityId: existing.id,
+            label: 'Pre-restore backup',
+            snapshot: {
+              title: existing.title,
+              targetRole: existing.targetRole,
+              companyName: existing.companyName,
+              tone: existing.tone,
+              subject: existing.subject,
+              greeting: existing.greeting,
+              body: existing.body,
+              signOff: existing.signOff,
+              highlightsUsed: existing.highlightsUsed,
+            },
+          });
+        }
 
         const snap = version.snapshot || {};
         const updated = await repos.coverLetters.update(existing.id, req.user.id, {
-          title: snap.title || existing.title,
+          title: snap.title ?? existing.title,
           targetRole: snap.targetRole ?? existing.targetRole,
           companyName: snap.companyName ?? existing.companyName,
-          tone: snap.tone || existing.tone,
+          tone: snap.tone ?? existing.tone,
           subject: snap.subject ?? existing.subject,
           greeting: snap.greeting ?? existing.greeting,
-          body: snap.body || existing.body,
+          body: snap.body ?? existing.body,
           signOff: snap.signOff ?? existing.signOff,
-          highlightsUsed: Array.isArray(snap.highlightsUsed) ? snap.highlightsUsed : [],
+          highlightsUsed: Array.isArray(snap.highlightsUsed)
+            ? snap.highlightsUsed
+            : (existing.highlightsUsed || []),
+        });
+        if (!updated) {
+          throw new AppError({
+            statusCode: 404,
+            code: 'COVER_LETTER_NOT_FOUND',
+            message: 'Cover letter not found.',
+            expose: true,
+          });
+        }
+
+        await safeRecordActivity(repos.careerActivities, {
+          userId: req.user.id,
+          activityType: 'cover_letter_version_restored',
+          entityType: 'cover_letter',
+          entityId: existing.id,
+          title: `Restored cover letter "${existing.title}" to v${version.versionNumber}`,
         });
 
         res.json({ ok: true, coverLetter: updated });
@@ -1092,8 +1170,9 @@ export function createCareerRouter(deps = {}) {
         storedFile.fileName.replace(/\.[^.]+$/, '') ||
         'Uploaded Document';
 
+      let created = null;
       try {
-        const created = await repos.careerDocuments.create({
+        created = await repos.careerDocuments.create({
           userId: req.user.id,
           folderId,
           title,
@@ -1133,6 +1212,9 @@ export function createCareerRouter(deps = {}) {
 
         res.status(201).json({ ok: true, document: created });
       } catch (err) {
+        if (created?.id) {
+          await repos.careerDocuments.delete(created.id, req.user.id).catch(() => {});
+        }
         await docService.remove([{ bucket: storedFile.bucket, path: storedFile.storagePath }]);
         if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
         throw err;
@@ -1140,32 +1222,144 @@ export function createCareerRouter(deps = {}) {
     })
   );
 
-  router.get(
-    '/documents/:id/download',
-    validateParams(uuidParamSchema),
+  async function purgeTombstonedDocument(userId, tombstone) {
+    const paths = Array.isArray(tombstone.cleanupPaths) ? tombstone.cleanupPaths : [];
+    const removal = await docService.remove(paths, { throwOnError: false });
+    const failedPaths = Array.isArray(removal?.failedPaths) ? removal.failedPaths : [];
+
+    if (failedPaths.length > 0) {
+      const errSummary = failedPaths
+        .map((f) => `${f.bucket}:${f.path} (${f.error || 'Storage error'})`)
+        .slice(0, 5)
+        .join('; ');
+      if (typeof repos.careerDocuments.markStorageCleanupResult === 'function') {
+        await repos.careerDocuments
+          .markStorageCleanupResult(tombstone.id, userId, {
+            status: 'storage_failed',
+            remainingPaths: failedPaths.map(({ bucket, path }) => ({ bucket, path })),
+            errorMessage: errSummary,
+            attempts: (tombstone.cleanupAttempts || 0) + 1,
+          })
+          .catch(() => {});
+      }
+      return {
+        purged: false,
+        cleanupPending: true,
+        failedCount: failedPaths.length,
+        failedPaths,
+      };
+    }
+
+    try {
+      await repos.careerDocuments.finalizeDelete(tombstone.id, userId);
+      return {
+        purged: true,
+        cleanupPending: false,
+        failedCount: 0,
+        failedPaths: [],
+      };
+    } catch (finalizeErr) {
+      if (typeof repos.careerDocuments.markStorageCleanupResult === 'function') {
+        await repos.careerDocuments
+          .markStorageCleanupResult(tombstone.id, userId, {
+            status: 'storage_cleared',
+            remainingPaths: [],
+            errorMessage: finalizeErr?.message || 'Finalize DB delete failed',
+            attempts: (tombstone.cleanupAttempts || 0) + 1,
+          })
+          .catch(() => {});
+      }
+      return {
+        purged: false,
+        cleanupPending: true,
+        failedCount: 0,
+        failedPaths: [],
+      };
+    }
+  }
+
+  router.post(
+    '/documents/cleanup-pending',
     asyncHandler(async (req, res) => {
-      let doc = null;
       try {
-        doc = await repos.careerDocuments.findById(req.params.id, req.user.id);
+        if (
+          typeof repos.careerDocuments.listPendingCleanups !== 'function' ||
+          typeof repos.careerDocuments.finalizeDelete !== 'function'
+        ) {
+          return res.json({ ok: true, processed: 0, finalized: 0, pending: 0 });
+        }
+        const pendingItems = await repos.careerDocuments.listPendingCleanups(req.user.id, { limit: 50 });
+        let finalized = 0;
+        let pending = 0;
+        for (const item of pendingItems) {
+          const outcome = await purgeTombstonedDocument(req.user.id, item);
+          if (outcome.purged) finalized += 1;
+          else pending += 1;
+        }
+        res.json({ ok: true, processed: pendingItems.length, finalized, pending });
       } catch (err) {
         if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
         throw err;
       }
+    })
+  );
+
+  async function serveDocumentFile(req, res, { versioned = false, inline = false } = {}) {
+    let doc = null;
+    let version = null;
+    try {
+      doc = await repos.careerDocuments.findById(req.params.id, req.user.id);
       if (!doc) {
         throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
       }
+      if (versioned) {
+        version = await repos.documentVersions.findById(
+          req.params.versionId,
+          req.user.id,
+          'career_document',
+          doc.id
+        );
+      }
+    } catch (err) {
+      if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+      throw err;
+    }
 
-      const buffer = await docService.download({
-        bucket: doc.storageBucket,
-        storagePath: doc.storagePath,
-      });
+    if (versioned && (!version || !version.snapshot?.storagePath)) {
+      throw new AppError({ statusCode: 404, code: 'VERSION_NOT_FOUND', message: 'Document version not found.', expose: true });
+    }
 
-      const safeName = sanitizeDownloadFilename(doc.fileName, 'document');
-      res.setHeader('Content-Type', doc.mimeType || 'application/octet-stream');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.send(buffer);
+    const snap = versioned ? version.snapshot : doc;
+    const fileName = snap.fileName || doc.fileName;
+    const mimeType = snap.mimeType || doc.mimeType;
+    const storageBucket = snap.storageBucket || doc.storageBucket;
+    const storagePath = snap.storagePath;
+
+    if (inline) {
+      assertPreviewableMimeType(mimeType);
+    }
+
+    const buffer = await docService.download({
+      bucket: storageBucket,
+      storagePath,
+    });
+
+    sendProtectedDocumentResponse(res, { buffer, fileName, mimeType, inline });
+  }
+
+  router.get(
+    '/documents/:id/download',
+    validateParams(uuidParamSchema),
+    asyncHandler(async (req, res) => {
+      await serveDocumentFile(req, res, { versioned: false, inline: false });
+    })
+  );
+
+  router.get(
+    '/documents/:id/preview',
+    validateParams(uuidParamSchema),
+    asyncHandler(async (req, res) => {
+      await serveDocumentFile(req, res, { versioned: false, inline: true });
     })
   );
 
@@ -1195,13 +1389,15 @@ export function createCareerRouter(deps = {}) {
     '/documents/:id/duplicate',
     validateParams(uuidParamSchema),
     asyncHandler(async (req, res) => {
+      let copied = null;
+      let created = null;
       try {
         const existing = await repos.careerDocuments.findById(req.params.id, req.user.id);
         if (!existing) {
           throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
         }
-        const ext = (existing.fileName.split('.').pop() || 'bin').toLowerCase();
-        const copied = await docService.duplicate({
+        const ext = resolveDocumentExtension(existing.fileName, existing.mimeType);
+        copied = await docService.duplicate({
           userId: req.user.id,
           sourceBucket: existing.storageBucket,
           sourcePath: existing.storagePath,
@@ -1209,7 +1405,7 @@ export function createCareerRouter(deps = {}) {
           mimeType: existing.mimeType,
         });
 
-        const created = await repos.careerDocuments.create({
+        created = await repos.careerDocuments.create({
           userId: req.user.id,
           folderId: existing.folderId,
           title: `${existing.title} (Copy)`,
@@ -1240,8 +1436,22 @@ export function createCareerRouter(deps = {}) {
           },
         });
 
+        await safeRecordActivity(repos.careerActivities, {
+          userId: req.user.id,
+          activityType: 'document_duplicated',
+          entityType: 'career_document',
+          entityId: created.id,
+          title: `Duplicated document "${existing.title}"`,
+        });
+
         res.status(201).json({ ok: true, document: created });
       } catch (err) {
+        if (created?.id) {
+          await repos.careerDocuments.delete(created.id, req.user.id).catch(() => {});
+        }
+        if (copied?.storagePath) {
+          await docService.remove([{ bucket: copied.bucket, path: copied.storagePath }]);
+        }
         if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
         throw err;
       }
@@ -1253,32 +1463,39 @@ export function createCareerRouter(deps = {}) {
     validateParams(uuidParamSchema),
     asyncHandler(async (req, res) => {
       try {
-        const existing = await repos.careerDocuments.findById(req.params.id, req.user.id);
-        if (!existing) {
+        if (
+          typeof repos.careerDocuments.softDelete !== 'function' ||
+          typeof repos.careerDocuments.finalizeDelete !== 'function'
+        ) {
+          throwMigrationRequiredError();
+        }
+
+        // DB-first tombstone preserves versions and blocks broken active UI reads before any Storage delete.
+        const tombstone = await repos.careerDocuments.softDelete(req.params.id, req.user.id);
+        if (!tombstone) {
           throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
         }
-        const versions = await repos.documentVersions.listByEntity(req.user.id, 'career_document', existing.id);
-        await repos.careerDocuments.delete(existing.id, req.user.id);
-
-        const pathsToDelete = [
-          { bucket: existing.storageBucket, path: existing.storagePath },
-          ...versions.map((v) => ({
-            bucket: v.snapshot?.storageBucket || existing.storageBucket,
-            path: v.snapshot?.storagePath,
-          })),
-        ];
-        await docService.remove(pathsToDelete);
 
         await safeRecordActivity(repos.careerActivities, {
           userId: req.user.id,
           activityType: 'document_deleted',
           entityType: 'career_document',
-          entityId: existing.id,
-          title: `Deleted document "${existing.title}"`,
+          entityId: tombstone.id,
+          title: `Deleted document "${tombstone.title}"`,
         });
 
-        res.json({ ok: true, message: 'Document deleted' });
+        const cleanupResult = await purgeTombstonedDocument(req.user.id, tombstone);
+
+        res.json({
+          ok: true,
+          message: cleanupResult.cleanupPending
+            ? 'Document deleted; storage cleanup pending retry.'
+            : 'Document deleted',
+          cleanupPending: cleanupResult.cleanupPending,
+          failedCount: cleanupResult.failedCount,
+        });
       } catch (err) {
+        if (err instanceof AppError) throw err;
         if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
         throw err;
       }
@@ -1330,34 +1547,100 @@ export function createCareerRouter(deps = {}) {
         mimetype: req.file.mimetype,
       });
 
+      const label = String(req.body?.label || '').trim().slice(0, 120);
+      let createdVersion = null;
       try {
-        const version = await repos.documentVersions.create({
-          userId: req.user.id,
-          entityType: 'career_document',
-          entityId: existing.id,
-          label: String(req.body?.label || '').trim().slice(0, 120) || `Upload v${(existing.versionNumber || 1) + 1}`,
-          snapshot: {
+        let updated = null;
+        let superseded = false;
+
+        if (typeof repos.careerDocuments.createVersionAtomic === 'function') {
+          const result = await repos.careerDocuments.createVersionAtomic({
+            userId: req.user.id,
+            docId: existing.id,
+            label,
+            labelPrefix: 'Upload v',
             title: existing.title,
             fileName: storedFile.fileName,
             mimeType: storedFile.mimeType,
             sizeBytes: storedFile.sizeBytes,
             storageBucket: storedFile.bucket,
             storagePath: storedFile.storagePath,
-          },
+          });
+          if (!result) {
+            throw new AppError({
+              statusCode: 404,
+              code: 'DOCUMENT_NOT_FOUND',
+              message: 'Document not found.',
+              expose: true,
+            });
+          }
+          createdVersion = result.version;
+          updated = result.document;
+          superseded = Boolean(result.superseded);
+        } else {
+          createdVersion = await repos.documentVersions.create({
+            userId: req.user.id,
+            entityType: 'career_document',
+            entityId: existing.id,
+            label,
+            labelPrefix: 'Upload v',
+            snapshot: {
+              title: existing.title,
+              fileName: storedFile.fileName,
+              mimeType: storedFile.mimeType,
+              sizeBytes: storedFile.sizeBytes,
+              storageBucket: storedFile.bucket,
+              storagePath: storedFile.storagePath,
+            },
+          });
+
+          if (typeof repos.careerDocuments.updateActiveVersionIfNewer === 'function') {
+            const pointerRes = await repos.careerDocuments.updateActiveVersionIfNewer(existing.id, req.user.id, {
+              fileName: storedFile.fileName,
+              mimeType: storedFile.mimeType,
+              sizeBytes: storedFile.sizeBytes,
+              storageBucket: storedFile.bucket,
+              storagePath: storedFile.storagePath,
+              versionNumber: createdVersion.versionNumber,
+            });
+            updated = pointerRes.updated;
+            superseded = Boolean(pointerRes.superseded);
+          } else {
+            updated = await repos.careerDocuments.update(existing.id, req.user.id, {
+              fileName: storedFile.fileName,
+              mimeType: storedFile.mimeType,
+              sizeBytes: storedFile.sizeBytes,
+              storageBucket: storedFile.bucket,
+              storagePath: storedFile.storagePath,
+              versionNumber: createdVersion.versionNumber,
+            });
+          }
+        }
+
+        if (!updated) {
+          throw new AppError({
+            statusCode: 404,
+            code: 'DOCUMENT_NOT_FOUND',
+            message: 'Document not found.',
+            expose: true,
+          });
+        }
+
+        await safeRecordActivity(repos.careerActivities, {
+          userId: req.user.id,
+          activityType: 'document_version_uploaded',
+          entityType: 'career_document',
+          entityId: existing.id,
+          title: `Uploaded ${createdVersion.label || `v${createdVersion.versionNumber}`} of "${existing.title}"`,
         });
 
-        const updated = await repos.careerDocuments.update(existing.id, req.user.id, {
-          fileName: storedFile.fileName,
-          mimeType: storedFile.mimeType,
-          sizeBytes: storedFile.sizeBytes,
-          storageBucket: storedFile.bucket,
-          storagePath: storedFile.storagePath,
-          versionNumber: version.versionNumber,
-        });
-
-        res.status(201).json({ ok: true, document: updated, version });
+        res.status(201).json({ ok: true, document: updated, version: createdVersion, superseded });
       } catch (err) {
+        if (createdVersion?.id && typeof repos.documentVersions.deleteById === 'function') {
+          await repos.documentVersions.deleteById(createdVersion.id, req.user.id).catch(() => {});
+        }
         await docService.remove([{ bucket: storedFile.bucket, path: storedFile.storagePath }]);
+        if (err instanceof AppError) throw err;
         if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
         throw err;
       }
@@ -1368,38 +1651,15 @@ export function createCareerRouter(deps = {}) {
     '/documents/:id/versions/:versionId/download',
     validateParams(versionParamSchema),
     asyncHandler(async (req, res) => {
-      let existing = null;
-      let version = null;
-      try {
-        existing = await repos.careerDocuments.findById(req.params.id, req.user.id);
-        if (!existing) {
-          throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
-        }
-        version = await repos.documentVersions.findById(
-          req.params.versionId,
-          req.user.id,
-          'career_document',
-          existing.id
-        );
-      } catch (err) {
-        if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
-        throw err;
-      }
-      if (!version || !version.snapshot?.storagePath) {
-        throw new AppError({ statusCode: 404, code: 'VERSION_NOT_FOUND', message: 'Document version not found.', expose: true });
-      }
+      await serveDocumentFile(req, res, { versioned: true, inline: false });
+    })
+  );
 
-      const buffer = await docService.download({
-        bucket: version.snapshot.storageBucket || existing.storageBucket,
-        storagePath: version.snapshot.storagePath,
-      });
-
-      const safeName = sanitizeDownloadFilename(version.snapshot.fileName || existing.fileName, 'document');
-      res.setHeader('Content-Type', version.snapshot.mimeType || existing.mimeType || 'application/octet-stream');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.send(buffer);
+  router.get(
+    '/documents/:id/versions/:versionId/preview',
+    validateParams(versionParamSchema),
+    asyncHandler(async (req, res) => {
+      await serveDocumentFile(req, res, { versioned: true, inline: true });
     })
   );
 
@@ -1418,9 +1678,44 @@ export function createCareerRouter(deps = {}) {
           'career_document',
           existing.id
         );
-        if (!version || !version.snapshot?.storagePath) {
+        if (!version) {
           throw new AppError({ statusCode: 404, code: 'VERSION_NOT_FOUND', message: 'Document version not found.', expose: true });
         }
+        if (!version.snapshot?.storagePath) {
+          throw new AppError({
+            statusCode: 400,
+            code: 'INVALID_VERSION_SNAPSHOT',
+            message: 'Document version snapshot is missing file storage metadata.',
+            expose: true,
+          });
+        }
+
+        const existingVersions = await repos.documentVersions.listByEntity(
+          req.user.id,
+          'career_document',
+          existing.id,
+          { limit: null }
+        );
+        const currentBackedUp =
+          !existing.storagePath ||
+          (existingVersions || []).some((v) => v.snapshot?.storagePath === existing.storagePath);
+        if (!currentBackedUp) {
+          await repos.documentVersions.create({
+            userId: req.user.id,
+            entityType: 'career_document',
+            entityId: existing.id,
+            label: 'Pre-restore backup',
+            snapshot: {
+              title: existing.title,
+              fileName: existing.fileName,
+              mimeType: existing.mimeType,
+              sizeBytes: existing.sizeBytes,
+              storageBucket: existing.storageBucket,
+              storagePath: existing.storagePath,
+            },
+          });
+        }
+
         const updated = await repos.careerDocuments.update(existing.id, req.user.id, {
           fileName: version.snapshot.fileName || existing.fileName,
           mimeType: version.snapshot.mimeType || existing.mimeType,
@@ -1429,6 +1724,23 @@ export function createCareerRouter(deps = {}) {
           storagePath: version.snapshot.storagePath,
           versionNumber: version.versionNumber,
         });
+        if (!updated) {
+          throw new AppError({
+            statusCode: 404,
+            code: 'DOCUMENT_NOT_FOUND',
+            message: 'Document not found or was deleted.',
+            expose: true,
+          });
+        }
+
+        await safeRecordActivity(repos.careerActivities, {
+          userId: req.user.id,
+          activityType: 'document_version_restored',
+          entityType: 'career_document',
+          entityId: existing.id,
+          title: `Restored "${existing.title}" to v${version.versionNumber}`,
+        });
+
         res.json({ ok: true, document: updated });
       } catch (err) {
         if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();

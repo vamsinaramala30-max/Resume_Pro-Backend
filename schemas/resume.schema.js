@@ -85,9 +85,84 @@ export const projectItemSchema = z.object({
   bullets: z.array(z.string().max(500)).max(20).default([]),
 });
 
+const SKILL_LEVELS = ['', 'beginner', 'intermediate', 'advanced', 'expert'];
+const SKILL_LEVEL_SET = new Set(SKILL_LEVELS);
+
+function normalizeSkillEntryYears(rawYears) {
+  if (rawYears === null || rawYears === undefined || rawYears === '') return null;
+  const num = Number(rawYears);
+  if (!Number.isFinite(num)) return null;
+  return Math.min(60, Math.max(0, Math.round(num * 10) / 10));
+}
+
+function normalizeResumeSkillGroup(g = {}) {
+  const category = cleanText(g?.category, 80) || 'Skills';
+  const rawItems = Array.isArray(g?.items)
+    ? g.items.slice(0, 50).map((i) => cleanText(i, 100)).filter(Boolean)
+    : [];
+  const rawEntries = Array.isArray(g?.entries) ? g.entries.slice(0, 50) : [];
+
+  if (rawEntries.length === 0) {
+    return {
+      id: cleanText(g?.id, 80) || uuidv4(),
+      category,
+      items: rawItems,
+      entries: [],
+    };
+  }
+
+  const entryByKey = new Map();
+  for (const entry of rawEntries) {
+    const name = cleanText(entry?.name, 100);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (!entryByKey.has(key)) {
+      const rawLevel = cleanText(entry?.level, 30).toLowerCase();
+      const level = SKILL_LEVEL_SET.has(rawLevel) ? rawLevel : '';
+      entryByKey.set(key, {
+        name,
+        level,
+        yearsOfExperience: normalizeSkillEntryYears(entry?.yearsOfExperience),
+      });
+    }
+  }
+
+  for (const itemName of rawItems) {
+    const key = itemName.toLowerCase();
+    if (!entryByKey.has(key)) {
+      entryByKey.set(key, { name: itemName, level: '', yearsOfExperience: null });
+    }
+  }
+
+  const entries = Array.from(entryByKey.values()).slice(0, 50);
+  const seenItems = new Set();
+  const orderedItems = [];
+  for (const itemName of rawItems) {
+    const key = itemName.toLowerCase();
+    if (!seenItems.has(key) && entryByKey.has(key)) {
+      seenItems.add(key);
+      orderedItems.push(entryByKey.get(key).name);
+    }
+  }
+  for (const entry of entries) {
+    const key = entry.name.toLowerCase();
+    if (!seenItems.has(key)) {
+      seenItems.add(key);
+      orderedItems.push(entry.name);
+    }
+  }
+
+  return {
+    id: cleanText(g?.id, 80) || uuidv4(),
+    category,
+    items: orderedItems.slice(0, 50),
+    entries,
+  };
+}
+
 export const skillEntrySchema = z.object({
   name: z.string().trim().min(1).max(100),
-  level: z.enum(['', 'beginner', 'intermediate', 'advanced', 'expert']).default(''),
+  level: z.enum(SKILL_LEVELS).default(''),
   yearsOfExperience: z.number().min(0).max(60).nullable().optional().default(null),
 });
 
@@ -207,9 +282,9 @@ export function createEmptyResumeV2(templateId = 'ats') {
     education: [],
     projects: [],
     skills: [
-      { id: 'technical', category: 'Technical Skills', items: [] },
-      { id: 'tools', category: 'Tools & Platforms', items: [] },
-      { id: 'soft', category: 'Soft Skills', items: [] },
+      { id: 'technical', category: 'Technical Skills', items: [], entries: [] },
+      { id: 'tools', category: 'Tools & Platforms', items: [], entries: [] },
+      { id: 'soft', category: 'Soft Skills', items: [], entries: [] },
     ],
     certifications: [],
     achievements: [],
@@ -277,6 +352,7 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
             current: Boolean(e?.current),
             summary: cleanText(e?.summary, 2000),
             bullets: splitBullets(e?.bullets).slice(0, 25),
+            achievements: splitBullets(e?.achievements).slice(0, 20),
           }))
         : [],
       education: Array.isArray(raw.education)
@@ -313,13 +389,7 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
           }))
         : [],
       skills: Array.isArray(raw.skills)
-        ? raw.skills.slice(0, 15).map((g) => ({
-            id: cleanText(g?.id, 80) || uuidv4(),
-            category: cleanText(g?.category, 80) || 'Skills',
-            items: Array.isArray(g?.items)
-              ? g.items.slice(0, 50).map((i) => cleanText(i, 100)).filter(Boolean)
-              : [],
-          }))
+        ? raw.skills.slice(0, 15).map((g) => normalizeResumeSkillGroup(g))
         : [],
       certifications: Array.isArray(raw.certifications)
         ? raw.certifications.slice(0, 30).map((c) => ({
@@ -328,6 +398,7 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
             issuer: cleanText(c?.issuer, 150),
             issueDate: cleanText(c?.issueDate, 40),
             expiryDate: cleanText(c?.expiryDate, 40),
+            credentialId: cleanText(c?.credentialId, 120),
             credentialUrl: cleanText(c?.credentialUrl, 500),
           }))
         : [],
@@ -409,6 +480,7 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
       current: false,
       summary: '',
       bullets: splitBullets(expDetails),
+      achievements: [],
     });
   }
 
@@ -504,9 +576,9 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
     .filter(Boolean);
 
   const skills = [
-    { id: 'technical', category: 'Technical Skills', items: splitDelimited(raw.skillsTechnical) },
-    { id: 'tools', category: 'Tools & Platforms', items: splitDelimited(raw.skillsTools) },
-    { id: 'soft', category: 'Soft Skills', items: splitDelimited(raw.skillsSoft) },
+    { id: 'technical', category: 'Technical Skills', items: splitDelimited(raw.skillsTechnical), entries: [] },
+    { id: 'tools', category: 'Tools & Platforms', items: splitDelimited(raw.skillsTools), entries: [] },
+    { id: 'soft', category: 'Soft Skills', items: splitDelimited(raw.skillsSoft), entries: [] },
   ];
 
   const certifications = splitDelimited(raw.personalCertifications).map((name) => ({
@@ -515,6 +587,7 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
     issuer: '',
     issueDate: '',
     expiryDate: '',
+    credentialId: '',
     credentialUrl: '',
   }));
 

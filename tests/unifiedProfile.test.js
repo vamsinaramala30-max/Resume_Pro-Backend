@@ -702,3 +702,120 @@ test('POST /api/career/assistance/match returns 503 CAREER_MIGRATION_REQUIRED wh
     if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
   }
 });
+
+test('Resume-to-Career-Profile import preserves experience achievements, skill entries metadata, and certification credentialId in merge and replace modes', async () => {
+  const prevJwt = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-jwt-secret-phase2-roundtrip-32c';
+
+  const resumeId = '11111111-1111-4111-8111-111111111112';
+  const resumePayload = {
+    schemaVersion: 2,
+    basics: { fullName: 'Meera Iyer', headline: 'Principal Engineer' },
+    summary: { content: 'Built cloud infrastructure at scale.' },
+    experience: [
+      {
+        id: 'exp-1',
+        role: 'Principal Engineer',
+        company: 'CloudGrid',
+        startDate: '2021-01',
+        bullets: ['Designed multi-region failover'],
+        achievements: ['Winner of Engineering Excellence 2024', 'Saved $250k annually'],
+      },
+    ],
+    skills: [
+      {
+        id: 'sk-1',
+        category: 'Technical',
+        items: ['Go', 'Kubernetes'],
+        entries: [
+          { name: 'Go', level: 'expert', yearsOfExperience: 6 },
+          { name: 'Kubernetes', level: 'advanced', yearsOfExperience: 4 },
+        ],
+      },
+    ],
+    certifications: [
+      {
+        id: 'cert-1',
+        name: 'CKA',
+        issuer: 'CNCF',
+        issueDate: '2024-03',
+        credentialId: 'LF-CKA-4455',
+        credentialUrl: 'https://training.linuxfoundation.org/verify/4455',
+      },
+    ],
+  };
+
+  // Merge preview into profile that already has Go without metadata
+  const existingProfile = normalizeCareerProfile({
+    skills: [{ id: 'sk-existing', category: 'Technical', items: ['Go'], entries: [{ name: 'Go', level: '', yearsOfExperience: null }] }],
+  });
+  const mergePreview = buildResumeImportPreview({
+    existingProfile,
+    resumePayload,
+    mode: 'merge',
+  });
+  assert.deepEqual(mergePreview.profile.experience[0].achievements, [
+    'Winner of Engineering Excellence 2024',
+    'Saved $250k annually',
+  ]);
+  assert.equal(mergePreview.profile.certifications[0].credentialId, 'LF-CKA-4455');
+  assert.deepEqual(
+    mergePreview.profile.skills[0].entries.find((e) => e.name === 'Go'),
+    { name: 'Go', level: 'expert', yearsOfExperience: 6 }
+  );
+  assert.deepEqual(
+    mergePreview.profile.skills[0].entries.find((e) => e.name === 'Kubernetes'),
+    { name: 'Kubernetes', level: 'advanced', yearsOfExperience: 4 }
+  );
+
+  // HTTP route replace mode persistence round-trip
+  const dbProfiles = new Map();
+  const careerRouter = createCareerRouter({
+    authMiddleware: createAuthMiddleware({
+      findUserById: async () => ({ id: 'user-a', name: 'Meera Iyer', email: 'meera@example.com', role: 'user', accountStatus: 'active' }),
+    }),
+    users: {
+      findById: async () => ({ id: 'user-a', name: 'Meera Iyer', email: 'meera@example.com', role: 'user', accountStatus: 'active' }),
+    },
+    resumes: {
+      findOne: async ({ id, userId }) => (id === resumeId && userId === 'user-a' ? { id: resumeId, userId, title: 'Principal CV', payload: resumePayload } : null),
+    },
+    careerProfiles: {
+      findByUser: async (uid) => dbProfiles.get(uid) || null,
+      upsert: async (uid, data) => {
+        const saved = { id: 'cp-saved-1', userId: uid, ...data };
+        dbProfiles.set(uid, saved);
+        return saved;
+      },
+    },
+    careerActivities: { record: async () => ({}) },
+  });
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/career', careerRouter);
+  app.use(errorHandler);
+  const request = createRequestClient(app);
+  const token = jwt.sign({ id: 'user-a', email: 'meera@example.com', role: 'user' }, process.env.JWT_SECRET);
+
+  try {
+    const res = await request(`/api/career/profile/import-from-resume/${resumeId}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: { mode: 'replace' },
+    });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.deepEqual(json.profile.experience[0].achievements, [
+      'Winner of Engineering Excellence 2024',
+      'Saved $250k annually',
+    ]);
+    assert.equal(json.profile.certifications[0].credentialId, 'LF-CKA-4455');
+    assert.deepEqual(json.profile.skills[0].entries, [
+      { name: 'Go', level: 'expert', yearsOfExperience: 6 },
+      { name: 'Kubernetes', level: 'advanced', yearsOfExperience: 4 },
+    ]);
+  } finally {
+    if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
+  }
+});

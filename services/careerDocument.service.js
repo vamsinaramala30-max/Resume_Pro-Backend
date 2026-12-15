@@ -5,6 +5,37 @@ import supabaseAdmin, { getDocumentsBucket } from '../config/supabase.js';
 
 const MAX_CAREER_DOC_BYTES = 10 * 1024 * 1024; // 10 MB
 
+const MIME_TO_EXT = {
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'text/plain': 'txt',
+  'text/markdown': 'md',
+};
+
+export const PREVIEWABLE_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'text/plain',
+  'text/markdown',
+]);
+
+export function isPreviewableMimeType(mimeType = '') {
+  const normalized = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  return PREVIEWABLE_MIME_TYPES.has(normalized);
+}
+
+export function resolveDocumentExtension(fileName = '', mimeType = '') {
+  const cleanMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  if (MIME_TO_EXT[cleanMime]) return MIME_TO_EXT[cleanMime];
+  const ext = path.extname(String(fileName || '')).replace(/^\./, '').toLowerCase();
+  return /^[a-z0-9]{1,10}$/.test(ext) ? ext : 'bin';
+}
+
 function isValidUtf8Text(buffer) {
   if (!buffer || buffer.length === 0) return false;
   // Reject buffers containing null bytes (likely binary)
@@ -169,7 +200,8 @@ export async function downloadProtectedDocument({
     });
   }
 
-  const { data, error } = await storageClient.storage.from(bucket).download(storagePath);
+  const targetBucket = String(bucket || '').trim() || getDocumentsBucket();
+  const { data, error } = await storageClient.storage.from(targetBucket).download(storagePath);
   if (error || !data) {
     throw new AppError({
       statusCode: 404,
@@ -217,20 +249,67 @@ export async function duplicateProtectedDocument({
   return { bucket: targetBucket, storagePath: targetPath, sizeBytes: buffer.length };
 }
 
-export async function removeProtectedDocuments(pathsByBucket = [], storageClient = supabaseAdmin) {
-  if (!storageClient || !Array.isArray(pathsByBucket) || pathsByBucket.length === 0) return;
-  const grouped = new Map();
-  for (const item of pathsByBucket) {
-    if (!item?.bucket || !item?.path) continue;
-    const list = grouped.get(item.bucket) || [];
-    list.push(item.path);
-    grouped.set(item.bucket, list);
+export async function removeProtectedDocuments(
+  pathsByBucket = [],
+  storageClient = supabaseAdmin,
+  { throwOnError = false } = {}
+) {
+  if (!storageClient || !Array.isArray(pathsByBucket) || pathsByBucket.length === 0) {
+    return { removedPaths: [], failedPaths: [] };
   }
+
+  const grouped = new Map();
+  const seen = new Set();
+  for (const item of pathsByBucket) {
+    const bucket = String(item?.bucket || '').trim() || getDocumentsBucket();
+    const objectPath = String(item?.path || '').trim();
+    if (!bucket || !objectPath) continue;
+    const dedupeKey = `${bucket}:${objectPath}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    const list = grouped.get(bucket) || [];
+    list.push(objectPath);
+    grouped.set(bucket, list);
+  }
+
+  const removedPaths = [];
+  const failedPaths = [];
+
   for (const [bucket, paths] of grouped.entries()) {
     try {
-      await storageClient.storage.from(bucket).remove(paths);
-    } catch {
-      // Best-effort cleanup
+      const result = await storageClient.storage.from(bucket).remove(paths);
+      const err = result?.error;
+      if (err) {
+        const msg = String(err.message || '').toLowerCase();
+        const isNotFound = err.statusCode === '404' || err.status === 404 || msg.includes('not found');
+        if (!isNotFound) {
+          console.warn(`[Storage] Failed removing objects from "${bucket}":`, err.message || err);
+          for (const p of paths) {
+            failedPaths.push({ bucket, path: p, error: err.message || 'Storage error' });
+          }
+          continue;
+        }
+      }
+      for (const p of paths) {
+        removedPaths.push({ bucket, path: p });
+      }
+    } catch (err) {
+      console.warn(`[Storage] Error removing objects from "${bucket}":`, err?.message || err);
+      for (const p of paths) {
+        failedPaths.push({ bucket, path: p, error: err?.message || 'Storage error' });
+      }
     }
   }
+
+  if (failedPaths.length > 0 && throwOnError) {
+    throw new AppError({
+      statusCode: 502,
+      code: 'STORAGE_DELETE_FAILED',
+      message: `Failed to remove protected document files from storage across ${new Set(failedPaths.map((f) => f.bucket)).size} bucket(s).`,
+      expose: true,
+      details: { removedPaths, failedPaths },
+    });
+  }
+
+  return { removedPaths, failedPaths };
 }

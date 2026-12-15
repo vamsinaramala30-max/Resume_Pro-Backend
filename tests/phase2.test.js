@@ -206,3 +206,94 @@ test('subscriberLimiter and publicShareLimiter are valid express middlewares', (
   assert.equal(typeof subscriberLimiter, 'function');
   assert.equal(typeof publicShareLimiter, 'function');
 });
+
+test('normalizeResumePayload preserves experience achievements, skills entries, and certification credentialId across round-trips', () => {
+  const richV2 = {
+    schemaVersion: 2,
+    basics: { fullName: 'Kavya Nair', email: 'kavya@example.com' },
+    summary: { content: 'Staff platform engineer.' },
+    experience: [
+      {
+        id: 'exp-rich-1',
+        role: 'Staff Engineer',
+        company: 'ScaleCloud',
+        bullets: ['Built distributed queue'],
+        achievements: ['Promoted in 12 months', 'Cut CI&#x2F;CD time by 50%'],
+      },
+    ],
+    skills: [
+      {
+        id: 'sk-tech',
+        category: 'Technical Skills',
+        items: ['Node.js', 'PostgreSQL'],
+        entries: [
+          { name: 'Node.js', level: 'EXPERT', yearsOfExperience: 6 },
+          { name: 'PostgreSQL', level: 'advanced', yearsOfExperience: 5 },
+        ],
+      },
+      {
+        id: 'sk-entries-only',
+        category: 'Cloud',
+        entries: [{ name: 'Kubernetes', level: 'intermediate', yearsOfExperience: 2.5 }],
+      },
+      {
+        id: 'sk-invalid-meta',
+        category: 'Security',
+        items: ['OAuth'],
+        entries: [{ name: 'OAuth', level: 'unknown-level', yearsOfExperience: 99 }],
+      },
+    ],
+    certifications: [
+      {
+        id: 'cert-1',
+        name: 'AWS Solutions Architect',
+        issuer: 'AWS',
+        issueDate: '2025-01',
+        credentialId: 'AWS-SA-98765',
+        credentialUrl: 'https://aws.amazon.com/verify/98765',
+      },
+    ],
+  };
+
+  const firstPass = normalizeResumePayload(richV2);
+  const roundTripped = normalizeResumePayload(JSON.parse(JSON.stringify(firstPass)));
+
+  assert.deepEqual(roundTripped.experience[0].achievements, [
+    'Promoted in 12 months',
+    'Cut CI/CD time by 50%',
+  ]);
+  assert.deepEqual(roundTripped.skills[0].items, ['Node.js', 'PostgreSQL']);
+  assert.deepEqual(roundTripped.skills[0].entries, [
+    { name: 'Node.js', level: 'expert', yearsOfExperience: 6 },
+    { name: 'PostgreSQL', level: 'advanced', yearsOfExperience: 5 },
+  ]);
+  assert.deepEqual(roundTripped.skills[1].items, ['Kubernetes']);
+  assert.equal(roundTripped.skills[1].entries[0].yearsOfExperience, 2.5);
+  assert.equal(roundTripped.skills[2].entries[0].level, '');
+  assert.equal(roundTripped.skills[2].entries[0].yearsOfExperience, 60);
+  assert.equal(roundTripped.certifications[0].credentialId, 'AWS-SA-98765');
+});
+
+test('normalizeResumePayload keeps legacy v1 and minimal v2 payloads compatible with default subfields', () => {
+  const legacyV2 = normalizeResumePayload({
+    schemaVersion: 2,
+    basics: { fullName: 'Legacy User' },
+    experience: [{ id: 'e1', role: 'Dev', company: 'OldCo', bullets: ['Shipped v1'] }],
+    skills: [{ id: 's1', category: 'Core', items: ['JavaScript'] }],
+    certifications: [{ id: 'c1', name: 'Scrum Master', issuer: 'Scrum' }],
+  });
+
+  assert.deepEqual(legacyV2.experience[0].achievements, []);
+  assert.deepEqual(legacyV2.skills[0].entries, []);
+  assert.equal(legacyV2.certifications[0].credentialId, '');
+
+  const legacyV1 = normalizeResumePayload({
+    fullName: 'Flat User',
+    experienceRole: 'Analyst',
+    skillsTechnical: 'SQL, Python',
+    personalCertifications: 'CPA',
+  });
+  assert.deepEqual(legacyV1.experience[0].achievements, []);
+  assert.deepEqual(legacyV1.skills[0].entries, []);
+  assert.equal(legacyV1.certifications[0].credentialId, '');
+});

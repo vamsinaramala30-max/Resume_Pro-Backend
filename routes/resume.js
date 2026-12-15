@@ -22,7 +22,10 @@ import {
 import { getUserEntitlements, isActivePremium } from '../utils/premium.js';
 import { importResumeFromBuffer } from '../services/resumeParser.service.js';
 
-const router = express.Router();
+export function createResumeRouter(deps = {}) {
+  const authMw = deps.authMiddleware || authMiddleware;
+  const importResume = deps.importResumeFromBuffer || importResumeFromBuffer;
+  const router = express.Router();
 
 const importUpload = multer({
   storage: multer.memoryStorage(),
@@ -161,6 +164,7 @@ router.get('/templates', (req, res) => {
 // Import PDF or DOCX resume into normalized Schema v2 (MUST be declared before /:id)
 router.post(
   '/import',
+  authMw,
   importLimiter,
   importUpload.single('file'),
   asyncHandler(async (req, res) => {
@@ -173,7 +177,7 @@ router.post(
       });
     }
 
-    const result = await importResumeFromBuffer({
+    const result = await importResume({
       buffer: req.file.buffer,
       filename: req.file.originalname || '',
       mimetype: req.file.mimetype || '',
@@ -498,4 +502,7 @@ router.delete(
   })
 );
 
-export default router;
+  return router;
+}
+
+export default createResumeRouter();

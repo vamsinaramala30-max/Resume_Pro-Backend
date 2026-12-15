@@ -24,7 +24,7 @@ export function getAvatarBucket() {
 }
 
 export function getDocumentsBucket() {
-  return process.env.SUPABASE_DOCUMENTS_BUCKET || 'career-documents';
+  return String(process.env.SUPABASE_DOCUMENTS_BUCKET || '').trim() || 'career-documents';
 }
 
 export async function initSupabase() {

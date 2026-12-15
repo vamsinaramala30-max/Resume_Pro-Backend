@@ -57,14 +57,38 @@ function mergeByKey(existingArr = [], incomingArr = [], keyFn) {
   return next;
 }
 
+function extractSkillGroupEntries(g = {}) {
+  const rawEntries = Array.isArray(g?.entries) ? g.entries : [];
+  const byKey = new Map();
+  for (const e of rawEntries) {
+    const name = String(e?.name || '').trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        name,
+        level: e?.level || '',
+        yearsOfExperience: e?.yearsOfExperience ?? null,
+      });
+    }
+  }
+  for (const item of Array.isArray(g?.items) ? g.items : []) {
+    const name = String(item || '').trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (!byKey.has(key)) {
+      byKey.set(key, { name, level: '', yearsOfExperience: null });
+    }
+  }
+  return Array.from(byKey.values());
+}
+
 function mergeSkillGroups(existingGroups = [], incomingGroups = []) {
   const map = new Map();
   for (const g of existingGroups || []) {
     const cat = String(g?.category || 'Skills').trim() || 'Skills';
     const key = cat.toLowerCase();
-    const entries = Array.isArray(g?.entries) && g.entries.length > 0
-      ? g.entries.map((e) => ({ ...e }))
-      : (g?.items || []).map((name) => ({ name, level: '', yearsOfExperience: null }));
+    const entries = extractSkillGroupEntries(g);
     map.set(key, {
       id: g?.id || uuidv4(),
       category: cat,
@@ -77,14 +101,27 @@ function mergeSkillGroups(existingGroups = [], incomingGroups = []) {
     const cat = String(g?.category || 'Skills').trim() || 'Skills';
     const key = cat.toLowerCase();
     const target = map.get(key) || { id: g?.id || uuidv4(), category: cat, items: [], entries: [] };
-    const seen = new Set(target.items.map((x) => String(x).toLowerCase()));
-    const incomingNames = Array.isArray(g?.items) ? g.items : [];
-    for (const item of incomingNames) {
-      const cleanName = String(item || '').trim();
-      if (cleanName && !seen.has(cleanName.toLowerCase())) {
-        seen.add(cleanName.toLowerCase());
-        target.items.push(cleanName);
-        target.entries.push({ name: cleanName, level: '', yearsOfExperience: null });
+    const existingByKey = new Map(
+      target.entries.map((e) => [String(e.name).toLowerCase(), e])
+    );
+    const incomingEntries = extractSkillGroupEntries(g);
+    for (const entry of incomingEntries) {
+      const entryKey = entry.name.toLowerCase();
+      const prev = existingByKey.get(entryKey);
+      if (!prev) {
+        const nextEntry = { ...entry };
+        existingByKey.set(entryKey, nextEntry);
+        target.items.push(nextEntry.name);
+        target.entries.push(nextEntry);
+      } else {
+        if (!prev.level && entry.level) prev.level = entry.level;
+        if (
+          (prev.yearsOfExperience === null || prev.yearsOfExperience === undefined) &&
+          entry.yearsOfExperience !== null &&
+          entry.yearsOfExperience !== undefined
+        ) {
+          prev.yearsOfExperience = entry.yearsOfExperience;
+        }
       }
     }
     map.set(key, target);
@@ -205,12 +242,15 @@ export function buildResumeImportPreview({
   if (chosen.has('skills')) {
     next.skills =
       importMode === 'replace'
-        ? (rPayload.skills || []).map((g) => ({
-            id: g.id || uuidv4(),
-            category: g.category || 'Skills',
-            items: [...(g.items || [])],
-            entries: (g.items || []).map((name) => ({ name, level: '', yearsOfExperience: null })),
-          }))
+        ? (rPayload.skills || []).map((g) => {
+            const entries = extractSkillGroupEntries(g);
+            return {
+              id: g.id || uuidv4(),
+              category: g.category || 'Skills',
+              items: entries.map((e) => e.name),
+              entries,
+            };
+          })
         : mergeSkillGroups(next.skills, rPayload.skills);
   }
 

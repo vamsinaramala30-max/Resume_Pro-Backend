@@ -20,15 +20,35 @@ import {
 } from '../services/aiQuota.service.js';
 import { analyzeResumeDeterministic } from '../services/atsAnalyzer.service.js';
 import { analyzeSection as analyzeResumeSection, getSuggestions, actionVerbs } from '../services/resume.service.js';
-import authMiddleware from '../middleware/auth.js';
+import defaultAuthMiddleware from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { validateBody, validateParams } from '../middleware/validate.js';
 import { aiLimiter } from '../middleware/rateLimiters.js';
 import AppError from '../shared/errors/AppError.js';
-import { users, coverLetters } from '../lib/db.js';
+import {
+  users as defaultUsers,
+  coverLetters as defaultCoverLetters,
+} from '../lib/db.js';
 import { isAccountActive } from '../utils/premium.js';
 
-const router = express.Router();
+export async function deleteCoverLetterWithVersions(coverLetterId, userId, repos = {}) {
+  const coverLettersRepo = repos.coverLetters || defaultCoverLetters;
+  if (typeof coverLettersRepo?.deleteAtomic === 'function') {
+    return coverLettersRepo.deleteAtomic(coverLetterId, userId);
+  }
+  throw new AppError({
+    statusCode: 503,
+    code: 'CAREER_MIGRATION_REQUIRED',
+    message: 'Atomic cover letter deletion requires migration 009_p1_1_atomic_deletion_and_version_concurrency.sql.',
+    expose: true,
+  });
+}
+
+export function createAiRouter(deps = {}) {
+  const router = express.Router();
+  const authMiddleware = deps.authMiddleware || defaultAuthMiddleware;
+  const users = deps.users || defaultUsers;
+  const coverLetters = deps.coverLetters || defaultCoverLetters;
 
 // Public AI availability check (never exposes API keys or secrets)
 router.get('/status', (req, res) => {
@@ -482,12 +502,15 @@ router.delete(
   validateParams(idParamSchema),
   asyncHandler(async (req, res) => {
     try {
-      const deleted = await coverLetters.delete(req.params.id, req.user.id);
+      const deleted = await deleteCoverLetterWithVersions(req.params.id, req.user.id, {
+        coverLetters,
+      });
       if (!deleted) {
         throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Cover letter not found', expose: true });
       }
       res.json({ ok: true, message: 'Cover letter deleted' });
     } catch (err) {
+      if (err instanceof AppError) throw err;
       if (isMissingUsageTableError(err)) {
         throw new AppError({
           statusCode: 503,
@@ -554,4 +577,7 @@ router.post(
   })
 );
 
-export default router;
+  return router;
+}
+
+export default createAiRouter();

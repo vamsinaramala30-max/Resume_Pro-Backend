@@ -9,9 +9,13 @@ import {
   normalizeCareerProfile,
   computeCareerProfileCompleteness,
 } from '../schemas/career.schema.js';
+import { getDocumentsBucket } from '../config/supabase.js';
 import {
   detectCareerDocumentType,
   sanitizeDownloadFilename,
+  uploadProtectedDocument,
+  downloadProtectedDocument,
+  duplicateProtectedDocument,
 } from '../services/careerDocument.service.js';
 import {
   extractJobRequirements,
@@ -663,5 +667,84 @@ test('career HTTP routes enforce auth, user ownership, folder hierarchy guards, 
     assert.equal((await prepRes.json()).error.code, 'AI_UNAVAILABLE');
   } finally {
     if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
+  }
+});
+
+test('storage config reads SUPABASE_DOCUMENTS_BUCKET, defaults to career-documents, and preserves private bucket uploads and downloads', async () => {
+  const prevBucket = process.env.SUPABASE_DOCUMENTS_BUCKET;
+  const uploadCalls = [];
+  const downloadCalls = [];
+
+  const mockStorageClient = {
+    storage: {
+      from(bucketName) {
+        return {
+          async upload(path, _buf, options) {
+            uploadCalls.push({ bucketName, path, options });
+            return { error: null };
+          },
+          async download(path) {
+            downloadCalls.push({ bucketName, path });
+            const payload = Buffer.from('%PDF-1.7\nprivate');
+            return {
+              data: {
+                async arrayBuffer() {
+                  return payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength);
+                },
+              },
+              error: null,
+            };
+          },
+        };
+      },
+    },
+  };
+
+  try {
+    delete process.env.SUPABASE_DOCUMENTS_BUCKET;
+    assert.equal(getDocumentsBucket(), 'career-documents');
+
+    process.env.SUPABASE_DOCUMENTS_BUCKET = '   ';
+    assert.equal(getDocumentsBucket(), 'career-documents');
+
+    const uploadedDefault = await uploadProtectedDocument({
+      userId: 'user-a',
+      buffer: Buffer.from('%PDF-1.7\nhello'),
+      originalName: 'resume.pdf',
+      mimetype: 'application/pdf',
+      storageClient: mockStorageClient,
+    });
+    assert.equal(uploadedDefault.bucket, 'career-documents');
+    assert.ok(uploadedDefault.storagePath.startsWith('user-a/'));
+    assert.equal(uploadCalls[0].bucketName, 'career-documents');
+    assert.equal(uploadCalls[0].options.upsert, false);
+    assert.equal(uploadedDefault.url, undefined);
+
+    process.env.SUPABASE_DOCUMENTS_BUCKET = ' career-documents-staging ';
+    assert.equal(getDocumentsBucket(), 'career-documents-staging');
+
+    const duplicated = await duplicateProtectedDocument({
+      userId: 'user-a',
+      sourceBucket: 'career-documents',
+      sourcePath: uploadedDefault.storagePath,
+      ext: 'pdf',
+      mimeType: 'application/pdf',
+      storageClient: mockStorageClient,
+    });
+    assert.equal(downloadCalls[0].bucketName, 'career-documents');
+    assert.equal(duplicated.bucket, 'career-documents-staging');
+    assert.equal(uploadCalls[1].bucketName, 'career-documents-staging');
+    assert.equal(uploadCalls[1].options.upsert, false);
+
+    // downloadProtectedDocument falls back to getDocumentsBucket when bucket is empty
+    await downloadProtectedDocument({
+      bucket: '',
+      storagePath: 'user-a/doc.pdf',
+      storageClient: mockStorageClient,
+    });
+    assert.equal(downloadCalls[1].bucketName, 'career-documents-staging');
+  } finally {
+    if (prevBucket !== undefined) process.env.SUPABASE_DOCUMENTS_BUCKET = prevBucket;
+    else delete process.env.SUPABASE_DOCUMENTS_BUCKET;
   }
 });
