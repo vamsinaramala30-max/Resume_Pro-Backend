@@ -21,9 +21,19 @@ import {
 import { isAccountActive } from '../utils/premium.js';
 import { isAIConfigured, getConfiguredModel } from '../services/ai.service.js';
 import { reserveAiQuotaSlot, isMissingUsageTableError } from '../services/aiQuota.service.js';
-import { normalizeResumePayload } from '../schemas/resume.schema.js';
+import {
+  normalizeResumePayload,
+  experienceItemSchema,
+  educationItemSchema,
+  skillGroupSchema,
+  achievementItemSchema,
+  languageItemSchema,
+} from '../schemas/resume.schema.js';
 import {
   careerProfileSchema,
+  careerProjectItemSchema,
+  careerCertificationItemSchema,
+  WORK_MODES,
   normalizeCareerProfile,
   computeCareerProfileCompleteness,
   folderCreateSchema,
@@ -33,6 +43,12 @@ import {
   jobApplicationSchema,
   interviewSchema,
 } from '../schemas/career.schema.js';
+import {
+  PROFILE_ARRAY_SECTIONS,
+  buildUnifiedProfileState,
+  buildResumeImportPreview,
+  sanitizeAccountSummary,
+} from '../services/careerProfile.service.js';
 import {
   uploadProtectedDocument,
   downloadProtectedDocument,
@@ -209,7 +225,7 @@ export function createCareerRouter(deps = {}) {
         payload: normalizeResumePayload(r.payload, r.templateId || 'ats'),
       }));
 
-      const profile = normalizeCareerProfile(rawProfile || {}, user);
+      const profile = normalizeCareerProfile(rawProfile || {}, rawProfile ? null : user);
       const profileCompleteness = computeCareerProfileCompleteness(profile);
 
       const atsScores = resumesList
@@ -292,6 +308,67 @@ export function createCareerRouter(deps = {}) {
   );
 
   // ==================== 2. CAREER PROFILE ====================
+  const sectionSchemas = {
+    experience: experienceItemSchema,
+    education: educationItemSchema,
+    projects: careerProjectItemSchema,
+    certifications: careerCertificationItemSchema,
+    achievements: achievementItemSchema,
+    languages: languageItemSchema,
+  };
+
+  const sectionParamSchema = z.object({
+    section: z.enum(PROFILE_ARRAY_SECTIONS),
+  });
+
+  const sectionItemParamSchema = z.object({
+    section: z.enum(PROFILE_ARRAY_SECTIONS),
+    itemId: z.string().trim().min(1).max(80),
+  });
+
+  const preferencesUpdateSchema = z.object({
+    targetRoles: z.array(z.string().trim().min(1).max(100)).max(12).optional(),
+    careerInterests: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+    preferredLocations: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+    workMode: z.enum(WORK_MODES).optional(),
+    yearsExperience: z.number().int().min(0).max(60).nullable().optional(),
+  });
+
+  const skillsUpdateSchema = z.object({
+    skills: z.array(skillGroupSchema).max(15),
+  });
+
+  const importPreviewRequestSchema = z.object({
+    mode: z.enum(['merge', 'replace']).optional().default('merge'),
+    sections: z.array(z.string().trim().min(1).max(40)).max(15).optional(),
+    previewOnly: z.boolean().optional().default(false),
+  });
+
+  const payloadPreviewRequestSchema = z.object({
+    payload: z.record(z.string(), z.unknown()),
+    mode: z.enum(['merge', 'replace']).optional().default('merge'),
+    sections: z.array(z.string().trim().min(1).max(40)).max(15).optional(),
+  });
+
+  async function saveProfileForUser(userId, candidateProfile, activityTitle, metadata = {}) {
+    const normalized = normalizeCareerProfile(candidateProfile, null);
+    try {
+      const saved = await repos.careerProfiles.upsert(userId, normalized);
+      await safeRecordActivity(repos.careerActivities, {
+        userId,
+        activityType: 'profile_updated',
+        entityType: 'career_profile',
+        entityId: saved.id,
+        title: activityTitle,
+        metadata,
+      });
+      return saved;
+    } catch (err) {
+      if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+      throw err;
+    }
+  }
+
   router.get(
     '/profile',
     asyncHandler(async (req, res) => {
@@ -307,55 +384,116 @@ export function createCareerRouter(deps = {}) {
           throw err;
         }
       }
-      const profile = normalizeCareerProfile(stored || {}, user);
+      const state = buildUnifiedProfileState({ storedProfile: stored, user, migrationRequired });
       res.json({
         ok: true,
-        migrationRequired,
-        hasSavedProfile: Boolean(stored),
-        profile,
-        completeness: computeCareerProfileCompleteness(profile),
+        ...state,
       });
     })
   );
 
-  router.put(
-    '/profile',
-    validateBody(careerProfileSchema),
+  const handleSaveProfile = asyncHandler(async (req, res) => {
+    const user = req.dbUser || (await repos.users.findById(req.user.id));
+    const saved = await saveProfileForUser(
+      req.user.id,
+      req.body,
+      'Updated Career Profile',
+      {
+        experienceCount: req.body.experience?.length || 0,
+        educationCount: req.body.education?.length || 0,
+        projectsCount: req.body.projects?.length || 0,
+      }
+    );
+    res.json({
+      ok: true,
+      hasSavedProfile: true,
+      migration007Required: Boolean(saved?._migration007Required),
+      account: sanitizeAccountSummary(user),
+      profile: saved,
+      completeness: computeCareerProfileCompleteness(saved),
+    });
+  });
+
+  router.post('/profile', validateBody(careerProfileSchema), handleSaveProfile);
+  router.put('/profile', validateBody(careerProfileSchema), handleSaveProfile);
+
+  // Update career preferences independently without touching other sections
+  router.patch(
+    '/profile/preferences',
+    validateBody(preferencesUpdateSchema),
     asyncHandler(async (req, res) => {
-      const normalized = normalizeCareerProfile(req.body, req.dbUser);
+      const user = req.dbUser || (await repos.users.findById(req.user.id));
+      let existing = null;
       try {
-        const saved = await repos.careerProfiles.upsert(req.user.id, normalized);
-        await safeRecordActivity(repos.careerActivities, {
-          userId: req.user.id,
-          activityType: 'profile_updated',
-          entityType: 'career_profile',
-          entityId: saved.id,
-          title: 'Updated Career Profile',
-          metadata: {
-            experienceCount: saved.experience.length,
-            educationCount: saved.education.length,
-            projectsCount: saved.projects.length,
-          },
-        });
-        res.json({
-          ok: true,
-          profile: saved,
-          completeness: computeCareerProfileCompleteness(saved),
-        });
+        existing = await repos.careerProfiles.findByUser(req.user.id);
       } catch (err) {
         if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
         throw err;
       }
+      const base = normalizeCareerProfile(existing || {}, null);
+      const merged = {
+        ...base,
+        ...(req.body.targetRoles !== undefined ? { targetRoles: req.body.targetRoles } : {}),
+        ...(req.body.careerInterests !== undefined ? { careerInterests: req.body.careerInterests } : {}),
+        ...(req.body.preferredLocations !== undefined ? { preferredLocations: req.body.preferredLocations } : {}),
+        ...(req.body.workMode !== undefined ? { workMode: req.body.workMode } : {}),
+        ...(req.body.yearsExperience !== undefined ? { yearsExperience: req.body.yearsExperience } : {}),
+      };
+      const saved = await saveProfileForUser(req.user.id, merged, 'Updated Career Preferences');
+      res.json({
+        ok: true,
+        hasSavedProfile: true,
+        migration007Required: Boolean(saved?._migration007Required),
+        account: sanitizeAccountSummary(user),
+        profile: saved,
+        completeness: computeCareerProfileCompleteness(saved),
+      });
     })
   );
 
-  // Import/seed Career Profile from an existing user-owned resume (non-destructive merge or replace)
-  router.post(
-    '/profile/import-from-resume/:id',
-    validateParams(uuidParamSchema),
+  // Update skills groups cleanly
+  router.put(
+    '/profile/skills',
+    validateBody(skillsUpdateSchema),
     asyncHandler(async (req, res) => {
-      const resume = await verifyResumeOwnership(req.params.id, req.user.id);
-      const rPayload = normalizeResumePayload(resume.payload, resume.templateId || 'ats');
+      let existing = null;
+      try {
+        existing = await repos.careerProfiles.findByUser(req.user.id);
+      } catch (err) {
+        if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+        throw err;
+      }
+      const base = normalizeCareerProfile(existing || {}, null);
+      const saved = await saveProfileForUser(
+        req.user.id,
+        { ...base, skills: req.body.skills },
+        'Updated Career Profile Skills'
+      );
+      res.json({
+        ok: true,
+        migration007Required: Boolean(saved?._migration007Required),
+        profile: saved,
+        completeness: computeCareerProfileCompleteness(saved),
+      });
+    })
+  );
+
+  // Granular add/edit/remove for experience, education, projects, certifications, achievements, languages
+  router.post(
+    '/profile/sections/:section',
+    validateParams(sectionParamSchema),
+    asyncHandler(async (req, res) => {
+      const { section } = req.params;
+      const parsed = sectionSchemas[section].safeParse(req.body || {});
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 422,
+          code: 'VALIDATION_ERROR',
+          message: parsed.error.issues?.[0]?.message || `Invalid ${section} entry`,
+          expose: true,
+          details: parsed.error.flatten(),
+        });
+      }
 
       let existing = null;
       try {
@@ -364,74 +502,178 @@ export function createCareerRouter(deps = {}) {
         if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
         throw err;
       }
+      const base = normalizeCareerProfile(existing || {}, null);
+      const nextItems = [...(base[section] || []), parsed.data];
+      const saved = await saveProfileForUser(
+        req.user.id,
+        { ...base, [section]: nextItems },
+        `Added ${section} entry`
+      );
+      res.status(201).json({
+        ok: true,
+        migration007Required: Boolean(saved?._migration007Required),
+        profile: saved,
+        completeness: computeCareerProfileCompleteness(saved),
+      });
+    })
+  );
 
-      const mode = req.body?.mode === 'replace' ? 'replace' : 'merge';
-      const base = mode === 'replace' ? {} : existing || {};
+  router.put(
+    '/profile/sections/:section/:itemId',
+    validateParams(sectionItemParamSchema),
+    asyncHandler(async (req, res) => {
+      const { section, itemId } = req.params;
+      const parsed = sectionSchemas[section].safeParse({ ...(req.body || {}), id: itemId });
+      if (!parsed.success) {
+        throw new AppError({
+          statusCode: 422,
+          code: 'VALIDATION_ERROR',
+          message: parsed.error.issues?.[0]?.message || `Invalid ${section} entry`,
+          expose: true,
+          details: parsed.error.flatten(),
+        });
+      }
 
-      const mergeByKey = (existingArr = [], incomingArr = [], keyFn) => {
-        const seen = new Set(existingArr.map(keyFn));
-        const next = [...existingArr];
-        for (const item of incomingArr) {
-          const k = keyFn(item);
-          if (!seen.has(k)) {
-            seen.add(k);
-            next.push(item);
-          }
+      let existing = null;
+      try {
+        existing = await repos.careerProfiles.findByUser(req.user.id);
+      } catch (err) {
+        if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+        throw err;
+      }
+      const base = normalizeCareerProfile(existing || {}, null);
+      const list = base[section] || [];
+      if (!list.some((item) => item.id === itemId)) {
+        throw new AppError({
+          statusCode: 404,
+          code: 'PROFILE_ENTRY_NOT_FOUND',
+          message: `${section} entry not found.`,
+          expose: true,
+        });
+      }
+      const nextItems = list.map((item) => (item.id === itemId ? parsed.data : item));
+      const saved = await saveProfileForUser(
+        req.user.id,
+        { ...base, [section]: nextItems },
+        `Updated ${section} entry`
+      );
+      res.json({
+        ok: true,
+        migration007Required: Boolean(saved?._migration007Required),
+        profile: saved,
+        completeness: computeCareerProfileCompleteness(saved),
+      });
+    })
+  );
+
+  router.delete(
+    '/profile/sections/:section/:itemId',
+    validateParams(sectionItemParamSchema),
+    asyncHandler(async (req, res) => {
+      const { section, itemId } = req.params;
+      let existing = null;
+      try {
+        existing = await repos.careerProfiles.findByUser(req.user.id);
+      } catch (err) {
+        if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+        throw err;
+      }
+      const base = normalizeCareerProfile(existing || {}, null);
+      const list = base[section] || [];
+      if (!list.some((item) => item.id === itemId)) {
+        throw new AppError({
+          statusCode: 404,
+          code: 'PROFILE_ENTRY_NOT_FOUND',
+          message: `${section} entry not found.`,
+          expose: true,
+        });
+      }
+      const nextItems = list.filter((item) => item.id !== itemId);
+      const saved = await saveProfileForUser(
+        req.user.id,
+        { ...base, [section]: nextItems },
+        `Removed ${section} entry`
+      );
+      res.json({
+        ok: true,
+        migration007Required: Boolean(saved?._migration007Required),
+        profile: saved,
+        completeness: computeCareerProfileCompleteness(saved),
+      });
+    })
+  );
+
+  // Non-mutating import preview from parsed PDF/DOCX or custom payload
+  router.post(
+    '/profile/import-preview',
+    validateBody(payloadPreviewRequestSchema),
+    asyncHandler(async (req, res) => {
+      let existing = null;
+      try {
+        existing = await repos.careerProfiles.findByUser(req.user.id);
+      } catch (err) {
+        if (isMissingPhase5SchemaError(err)) {
+          existing = null;
+        } else {
+          throw err;
         }
-        return next;
-      };
+      }
+      const preview = buildResumeImportPreview({
+        existingProfile: existing,
+        resumePayload: req.body.payload,
+        mode: req.body.mode,
+        sections: req.body.sections,
+      });
+      res.json({
+        ok: true,
+        previewOnly: true,
+        ...preview,
+      });
+    })
+  );
 
-      const mergeSkills = (existingGroups = [], incomingGroups = []) => {
-        const map = new Map();
-        for (const g of [...existingGroups, ...incomingGroups]) {
-          const cat = g.category || 'Skills';
-          const prev = map.get(cat) || { id: g.id || cat.toLowerCase(), category: cat, items: [] };
-          const seen = new Set(prev.items.map((x) => x.toLowerCase()));
-          for (const item of g.items || []) {
-            if (!seen.has(item.toLowerCase())) {
-              seen.add(item.toLowerCase());
-              prev.items.push(item);
-            }
+  // Import/seed Career Profile from an existing user-owned resume (supports non-mutating previewOnly)
+  router.post(
+    '/profile/import-from-resume/:id',
+    validateParams(uuidParamSchema),
+    validateBody(importPreviewRequestSchema),
+    asyncHandler(async (req, res) => {
+      const resume = await verifyResumeOwnership(req.params.id, req.user.id);
+
+      let existing = null;
+      try {
+        existing = await repos.careerProfiles.findByUser(req.user.id);
+      } catch (err) {
+        if (isMissingPhase5SchemaError(err)) {
+          if (req.body.previewOnly) {
+            existing = null;
+          } else {
+            throwMigrationRequiredError();
           }
-          map.set(cat, prev);
+        } else {
+          throw err;
         }
-        return Array.from(map.values());
-      };
+      }
 
-      const merged = normalizeCareerProfile({
-        headline: base.headline || rPayload.basics?.headline || '',
-        summary: base.summary || rPayload.summary?.content || '',
-        phone: base.phone || rPayload.basics?.phone || '',
-        location: base.location || rPayload.basics?.location || '',
-        website: base.website || rPayload.basics?.website || '',
-        linkedin: base.linkedin || rPayload.basics?.linkedin || '',
-        github: base.github || rPayload.basics?.github || '',
-        links: mergeByKey(base.links, rPayload.basics?.links, (l) => `${l.label}:${l.url}`.toLowerCase()),
-        targetRoles: base.targetRoles?.length
-          ? base.targetRoles
-          : rPayload.meta?.targetRole
-            ? [rPayload.meta.targetRole]
-            : [],
-        yearsExperience: base.yearsExperience ?? null,
-        experience: mergeByKey(
-          base.experience,
-          rPayload.experience,
-          (e) => `${e.role}|${e.company}|${e.startDate}`.toLowerCase()
-        ),
-        education: mergeByKey(
-          base.education,
-          rPayload.education,
-          (ed) => `${ed.degree}|${ed.institution}`.toLowerCase()
-        ),
-        projects: mergeByKey(base.projects, rPayload.projects, (p) => `${p.name}`.toLowerCase()),
-        skills: mergeSkills(base.skills, rPayload.skills),
-        certifications: mergeByKey(base.certifications, rPayload.certifications, (c) => `${c.name}|${c.issuer}`.toLowerCase()),
-        achievements: mergeByKey(base.achievements, rPayload.achievements, (a) => `${a.title}`.toLowerCase()),
-        languages: mergeByKey(base.languages, rPayload.languages, (l) => `${l.language}`.toLowerCase()),
+      const preview = buildResumeImportPreview({
+        existingProfile: existing,
+        resumePayload: resume.payload,
+        mode: req.body.mode,
+        sections: req.body.sections,
       });
 
+      if (req.body.previewOnly) {
+        return res.json({
+          ok: true,
+          previewOnly: true,
+          sourceResumeId: resume.id,
+          sourceResumeTitle: resume.title || 'Untitled Resume',
+          ...preview,
+        });
+      }
+
       try {
-        const saved = await repos.careerProfiles.upsert(req.user.id, merged);
+        const saved = await repos.careerProfiles.upsert(req.user.id, preview.profile);
         await safeRecordActivity(repos.careerActivities, {
           userId: req.user.id,
           activityType: 'profile_seeded_from_resume',
@@ -441,6 +683,8 @@ export function createCareerRouter(deps = {}) {
         });
         res.json({
           ok: true,
+          hasSavedProfile: true,
+          migration007Required: Boolean(saved?._migration007Required),
           profile: saved,
           completeness: computeCareerProfileCompleteness(saved),
         });
@@ -900,7 +1144,13 @@ export function createCareerRouter(deps = {}) {
     '/documents/:id/download',
     validateParams(uuidParamSchema),
     asyncHandler(async (req, res) => {
-      const doc = await repos.careerDocuments.findById(req.params.id, req.user.id);
+      let doc = null;
+      try {
+        doc = await repos.careerDocuments.findById(req.params.id, req.user.id);
+      } catch (err) {
+        if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+        throw err;
+      }
       if (!doc) {
         throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
       }
@@ -1118,16 +1368,23 @@ export function createCareerRouter(deps = {}) {
     '/documents/:id/versions/:versionId/download',
     validateParams(versionParamSchema),
     asyncHandler(async (req, res) => {
-      const existing = await repos.careerDocuments.findById(req.params.id, req.user.id);
-      if (!existing) {
-        throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
+      let existing = null;
+      let version = null;
+      try {
+        existing = await repos.careerDocuments.findById(req.params.id, req.user.id);
+        if (!existing) {
+          throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
+        }
+        version = await repos.documentVersions.findById(
+          req.params.versionId,
+          req.user.id,
+          'career_document',
+          existing.id
+        );
+      } catch (err) {
+        if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+        throw err;
       }
-      const version = await repos.documentVersions.findById(
-        req.params.versionId,
-        req.user.id,
-        'career_document',
-        existing.id
-      );
       if (!version || !version.snapshot?.storagePath) {
         throw new AppError({ statusCode: 404, code: 'VERSION_NOT_FOUND', message: 'Document version not found.', expose: true });
       }
@@ -1150,28 +1407,33 @@ export function createCareerRouter(deps = {}) {
     '/documents/:id/versions/:versionId/restore',
     validateParams(versionParamSchema),
     asyncHandler(async (req, res) => {
-      const existing = await repos.careerDocuments.findById(req.params.id, req.user.id);
-      if (!existing) {
-        throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
+      try {
+        const existing = await repos.careerDocuments.findById(req.params.id, req.user.id);
+        if (!existing) {
+          throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
+        }
+        const version = await repos.documentVersions.findById(
+          req.params.versionId,
+          req.user.id,
+          'career_document',
+          existing.id
+        );
+        if (!version || !version.snapshot?.storagePath) {
+          throw new AppError({ statusCode: 404, code: 'VERSION_NOT_FOUND', message: 'Document version not found.', expose: true });
+        }
+        const updated = await repos.careerDocuments.update(existing.id, req.user.id, {
+          fileName: version.snapshot.fileName || existing.fileName,
+          mimeType: version.snapshot.mimeType || existing.mimeType,
+          sizeBytes: version.snapshot.sizeBytes ?? existing.sizeBytes,
+          storageBucket: version.snapshot.storageBucket || existing.storageBucket,
+          storagePath: version.snapshot.storagePath,
+          versionNumber: version.versionNumber,
+        });
+        res.json({ ok: true, document: updated });
+      } catch (err) {
+        if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+        throw err;
       }
-      const version = await repos.documentVersions.findById(
-        req.params.versionId,
-        req.user.id,
-        'career_document',
-        existing.id
-      );
-      if (!version || !version.snapshot?.storagePath) {
-        throw new AppError({ statusCode: 404, code: 'VERSION_NOT_FOUND', message: 'Document version not found.', expose: true });
-      }
-      const updated = await repos.careerDocuments.update(existing.id, req.user.id, {
-        fileName: version.snapshot.fileName || existing.fileName,
-        mimeType: version.snapshot.mimeType || existing.mimeType,
-        sizeBytes: version.snapshot.sizeBytes ?? existing.sizeBytes,
-        storageBucket: version.snapshot.storageBucket || existing.storageBucket,
-        storagePath: version.snapshot.storagePath,
-        versionNumber: version.versionNumber,
-      });
-      res.json({ ok: true, document: updated });
     })
   );
 
@@ -1443,7 +1705,13 @@ export function createCareerRouter(deps = {}) {
       let company = req.body.company || '';
 
       if (req.body.applicationId) {
-        const app = await repos.jobApplications.findById(req.body.applicationId, req.user.id);
+        let app = null;
+        try {
+          app = await repos.jobApplications.findById(req.body.applicationId, req.user.id);
+        } catch (err) {
+          if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+          throw err;
+        }
         if (!app) {
           throw new AppError({ statusCode: 404, code: 'APPLICATION_NOT_FOUND', message: 'Job application not found.', expose: true });
         }
@@ -1514,7 +1782,13 @@ export function createCareerRouter(deps = {}) {
       let position = req.body.position || '';
 
       if (req.body.applicationId) {
-        const app = await repos.jobApplications.findById(req.body.applicationId, req.user.id);
+        let app = null;
+        try {
+          app = await repos.jobApplications.findById(req.body.applicationId, req.user.id);
+        } catch (err) {
+          if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+          throw err;
+        }
         if (!app) {
           throw new AppError({ statusCode: 404, code: 'APPLICATION_NOT_FOUND', message: 'Job application not found.', expose: true });
         }

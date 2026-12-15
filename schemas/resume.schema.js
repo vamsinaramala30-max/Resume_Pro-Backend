@@ -55,6 +55,7 @@ export const experienceItemSchema = z.object({
   current: z.boolean().default(false),
   summary: z.string().max(2000).default(''),
   bullets: z.array(z.string().max(500)).max(25).default([]),
+  achievements: z.array(z.string().max(500)).max(20).optional().default([]),
 });
 
 export const educationItemSchema = z.object({
@@ -84,10 +85,17 @@ export const projectItemSchema = z.object({
   bullets: z.array(z.string().max(500)).max(20).default([]),
 });
 
+export const skillEntrySchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  level: z.enum(['', 'beginner', 'intermediate', 'advanced', 'expert']).default(''),
+  yearsOfExperience: z.number().min(0).max(60).nullable().optional().default(null),
+});
+
 export const skillGroupSchema = z.object({
   id: z.string().min(1).max(80).default(() => uuidv4()),
   category: z.string().max(80).default('Skills'),
   items: z.array(z.string().max(100)).max(50).default([]),
+  entries: z.array(skillEntrySchema).max(50).optional().default([]),
 });
 
 export const certificationItemSchema = z.object({
@@ -96,6 +104,7 @@ export const certificationItemSchema = z.object({
   issuer: z.string().max(150).default(''),
   issueDate: z.string().max(40).default(''),
   expiryDate: z.string().max(40).default(''),
+  credentialId: z.string().max(120).optional().default(''),
   credentialUrl: z.string().max(500).default(''),
 });
 

@@ -1,0 +1,247 @@
+import { v4 as uuidv4 } from 'uuid';
+import {
+  normalizeCareerProfile,
+  computeCareerProfileCompleteness,
+  extractLegacyProfileDefaults,
+} from '../schemas/career.schema.js';
+import { normalizeResumePayload } from '../schemas/resume.schema.js';
+
+export const PROFILE_ARRAY_SECTIONS = [
+  'experience',
+  'education',
+  'projects',
+  'certifications',
+  'achievements',
+  'languages',
+];
+
+export function sanitizeAccountSummary(user = null) {
+  if (!user || typeof user !== 'object') {
+    return { fullName: '', email: '', avatar: null };
+  }
+  return {
+    fullName: String(user.name || '').trim(),
+    email: String(user.email || '').trim(),
+    avatar: user.avatar || null,
+  };
+}
+
+export function buildUnifiedProfileState({ storedProfile = null, user = null, migrationRequired = false } = {}) {
+  const hasSavedProfile = Boolean(storedProfile);
+  const migration007Required = Boolean(storedProfile?._migration007Required);
+  // Only fall back to legacy users.* scalar columns when no career_profiles row exists yet
+  const profile = normalizeCareerProfile(storedProfile || {}, hasSavedProfile ? null : user);
+  const completeness = computeCareerProfileCompleteness(profile);
+
+  return {
+    migrationRequired: Boolean(migrationRequired),
+    migration007Required,
+    hasSavedProfile,
+    account: sanitizeAccountSummary(user),
+    legacyDefaults: extractLegacyProfileDefaults(user),
+    profile,
+    completeness,
+  };
+}
+
+function mergeByKey(existingArr = [], incomingArr = [], keyFn) {
+  const seen = new Set((existingArr || []).map(keyFn));
+  const next = [...(existingArr || [])];
+  for (const item of incomingArr || []) {
+    const k = keyFn(item);
+    if (!seen.has(k)) {
+      seen.add(k);
+      next.push({ ...item, id: item?.id || uuidv4() });
+    }
+  }
+  return next;
+}
+
+function mergeSkillGroups(existingGroups = [], incomingGroups = []) {
+  const map = new Map();
+  for (const g of existingGroups || []) {
+    const cat = String(g?.category || 'Skills').trim() || 'Skills';
+    const key = cat.toLowerCase();
+    const entries = Array.isArray(g?.entries) && g.entries.length > 0
+      ? g.entries.map((e) => ({ ...e }))
+      : (g?.items || []).map((name) => ({ name, level: '', yearsOfExperience: null }));
+    map.set(key, {
+      id: g?.id || uuidv4(),
+      category: cat,
+      items: entries.map((e) => e.name),
+      entries,
+    });
+  }
+
+  for (const g of incomingGroups || []) {
+    const cat = String(g?.category || 'Skills').trim() || 'Skills';
+    const key = cat.toLowerCase();
+    const target = map.get(key) || { id: g?.id || uuidv4(), category: cat, items: [], entries: [] };
+    const seen = new Set(target.items.map((x) => String(x).toLowerCase()));
+    const incomingNames = Array.isArray(g?.items) ? g.items : [];
+    for (const item of incomingNames) {
+      const cleanName = String(item || '').trim();
+      if (cleanName && !seen.has(cleanName.toLowerCase())) {
+        seen.add(cleanName.toLowerCase());
+        target.items.push(cleanName);
+        target.entries.push({ name: cleanName, level: '', yearsOfExperience: null });
+      }
+    }
+    map.set(key, target);
+  }
+  return Array.from(map.values());
+}
+
+const ALL_IMPORT_SECTIONS = [
+  'basics',
+  'summary',
+  'experience',
+  'education',
+  'projects',
+  'skills',
+  'certifications',
+  'achievements',
+  'languages',
+  'targetRoles',
+];
+
+/**
+ * Pure non-mutating builder that previews or prepares a Career Profile merge/replace
+ * from a resume payload. Never writes to the database.
+ */
+export function buildResumeImportPreview({
+  existingProfile = null,
+  resumePayload = {},
+  mode = 'merge',
+  sections = null,
+} = {}) {
+  const importMode = mode === 'replace' ? 'replace' : 'merge';
+  const base = existingProfile ? normalizeCareerProfile(existingProfile) : normalizeCareerProfile({});
+  const looksV2 =
+    resumePayload?.schemaVersion === 2 ||
+    Boolean(resumePayload?.basics) ||
+    Array.isArray(resumePayload?.skills) ||
+    Array.isArray(resumePayload?.experience);
+  const rPayload = normalizeResumePayload(
+    looksV2 && (!resumePayload?.schemaVersion || !resumePayload?.basics)
+      ? { schemaVersion: 2, basics: {}, ...resumePayload }
+      : resumePayload,
+    resumePayload?.meta?.design?.templateId || 'ats'
+  );
+  const chosen = new Set(
+    Array.isArray(sections) && sections.length > 0 ? sections : ALL_IMPORT_SECTIONS
+  );
+
+  const next = structuredClone(base);
+
+  if (chosen.has('basics')) {
+    const pick = (existingVal, incomingVal) =>
+      importMode === 'replace' ? incomingVal || existingVal : existingVal || incomingVal || '';
+    next.headline = pick(next.headline, rPayload.basics?.headline || '');
+    next.phone = pick(next.phone, rPayload.basics?.phone || '');
+    next.location = pick(next.location, rPayload.basics?.location || '');
+    next.website = pick(next.website, rPayload.basics?.website || '');
+    next.linkedin = pick(next.linkedin, rPayload.basics?.linkedin || '');
+    next.github = pick(next.github, rPayload.basics?.github || '');
+    next.links =
+      importMode === 'replace'
+        ? structuredClone(rPayload.basics?.links || [])
+        : mergeByKey(
+            next.links,
+            rPayload.basics?.links,
+            (l) => `${l.label || ''}:${l.url || ''}`.toLowerCase()
+          );
+  }
+
+  if (chosen.has('summary')) {
+    const incomingSummary = rPayload.summary?.content || '';
+    if (importMode === 'replace') {
+      if (incomingSummary) next.summary = incomingSummary;
+    } else if (!next.summary && incomingSummary) {
+      next.summary = incomingSummary;
+    }
+  }
+
+  if (chosen.has('targetRoles')) {
+    const role = String(rPayload.meta?.targetRole || '').trim();
+    if (role) {
+      if (importMode === 'replace') {
+        next.targetRoles = [role];
+      } else if (!next.targetRoles.some((r) => r.toLowerCase() === role.toLowerCase())) {
+        next.targetRoles = [...next.targetRoles, role];
+      }
+    }
+  }
+
+  if (chosen.has('experience')) {
+    next.experience =
+      importMode === 'replace'
+        ? structuredClone(rPayload.experience || [])
+        : mergeByKey(
+            next.experience,
+            rPayload.experience,
+            (e) => `${e.role || ''}|${e.company || ''}|${e.startDate || ''}`.toLowerCase()
+          );
+  }
+
+  if (chosen.has('education')) {
+    next.education =
+      importMode === 'replace'
+        ? structuredClone(rPayload.education || [])
+        : mergeByKey(
+            next.education,
+            rPayload.education,
+            (ed) => `${ed.degree || ''}|${ed.institution || ''}`.toLowerCase()
+          );
+  }
+
+  if (chosen.has('projects')) {
+    next.projects =
+      importMode === 'replace'
+        ? structuredClone(rPayload.projects || [])
+        : mergeByKey(next.projects, rPayload.projects, (p) => `${p.name || ''}`.toLowerCase());
+  }
+
+  if (chosen.has('skills')) {
+    next.skills =
+      importMode === 'replace'
+        ? (rPayload.skills || []).map((g) => ({
+            id: g.id || uuidv4(),
+            category: g.category || 'Skills',
+            items: [...(g.items || [])],
+            entries: (g.items || []).map((name) => ({ name, level: '', yearsOfExperience: null })),
+          }))
+        : mergeSkillGroups(next.skills, rPayload.skills);
+  }
+
+  if (chosen.has('certifications')) {
+    next.certifications =
+      importMode === 'replace'
+        ? structuredClone(rPayload.certifications || [])
+        : mergeByKey(
+            next.certifications,
+            rPayload.certifications,
+            (c) => `${c.name || ''}|${c.issuer || ''}`.toLowerCase()
+          );
+  }
+
+  if (chosen.has('achievements')) {
+    next.achievements =
+      importMode === 'replace'
+        ? structuredClone(rPayload.achievements || [])
+        : mergeByKey(next.achievements, rPayload.achievements, (a) => `${a.title || ''}`.toLowerCase());
+  }
+
+  if (chosen.has('languages')) {
+    next.languages =
+      importMode === 'replace'
+        ? structuredClone(rPayload.languages || [])
+        : mergeByKey(next.languages, rPayload.languages, (l) => `${l.language || ''}`.toLowerCase());
+  }
+
+  const normalized = normalizeCareerProfile(next);
+  return {
+    profile: normalized,
+    completeness: computeCareerProfileCompleteness(normalized),
+  };
+}

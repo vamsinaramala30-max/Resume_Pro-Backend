@@ -60,25 +60,132 @@ export const tagsArraySchema = z
   .max(20)
   .default([]);
 
+export const WORK_MODES = ['remote', 'hybrid', 'onsite', 'flexible', 'unspecified'];
+export const SKILL_LEVELS = ['', 'beginner', 'intermediate', 'advanced', 'expert'];
+
+export function isValidOptionalWebUrl(val) {
+  const s = unescapeLegacyEntities(String(val ?? '')).trim();
+  if (!s) return true;
+  if (/[\s\u0000-\u001F\u007F]/.test(s)) return false;
+  if (/^(javascript|data|vbscript|file):/i.test(s)) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^https?:\/\//i.test(s)) {
+    return false;
+  }
+  const withScheme = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+    if (!parsed.hostname) return false;
+    if (!/^https?:\/\//i.test(s) && !parsed.hostname.includes('.')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const optionalWebUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .default('')
+  .refine(isValidOptionalWebUrl, { message: 'Enter a valid web URL (http:// or https://)' });
+
+export const careerLinkSchema = linkSchema.extend({
+  url: optionalWebUrlSchema,
+});
+
+export const careerProjectItemSchema = projectItemSchema.extend({
+  url: optionalWebUrlSchema,
+  repoUrl: optionalWebUrlSchema,
+});
+
+export const careerCertificationItemSchema = certificationItemSchema.extend({
+  credentialUrl: optionalWebUrlSchema,
+});
+
+function cleanSafeUrl(val, maxLen = 500) {
+  const s = clean(val, maxLen);
+  if (!s || !isValidOptionalWebUrl(s)) return '';
+  return s;
+}
+
+function normalizeSkillGroup(g = {}) {
+  const category = clean(g?.category, 80) || 'Skills';
+  const rawItems = Array.isArray(g?.items) ? g.items.map((i) => clean(i, 100)).filter(Boolean) : [];
+  const rawEntries = Array.isArray(g?.entries) ? g.entries : [];
+
+  const entryByKey = new Map();
+  for (const entry of rawEntries) {
+    const name = clean(entry?.name, 100);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (!entryByKey.has(key)) {
+      const level = SKILL_LEVELS.includes(entry?.level) ? entry.level : '';
+      const yearsRaw = entry?.yearsOfExperience;
+      const yearsOfExperience =
+        yearsRaw !== null && yearsRaw !== undefined && yearsRaw !== ''
+          ? Math.min(60, Math.max(0, Math.round(Number(yearsRaw) * 10) / 10))
+          : null;
+      entryByKey.set(key, { name, level, yearsOfExperience: Number.isFinite(yearsOfExperience) ? yearsOfExperience : null });
+    }
+  }
+
+  for (const itemName of rawItems) {
+    const key = itemName.toLowerCase();
+    if (!entryByKey.has(key)) {
+      entryByKey.set(key, { name: itemName, level: '', yearsOfExperience: null });
+    }
+  }
+
+  const entries = Array.from(entryByKey.values()).slice(0, 50);
+  const items = entries.map((e) => e.name);
+  return {
+    id: clean(g?.id, 80) || uuidv4(),
+    category,
+    items,
+    entries,
+  };
+}
+
 export const careerProfileSchema = z.object({
   headline: z.string().trim().max(180).default(''),
   summary: z.string().trim().max(3000).default(''),
   phone: z.string().trim().max(50).default(''),
   location: z.string().trim().max(140).default(''),
-  website: z.string().trim().max(500).default(''),
-  linkedin: z.string().trim().max(500).default(''),
-  github: z.string().trim().max(500).default(''),
-  links: z.array(linkSchema).max(10).default([]),
+  website: optionalWebUrlSchema,
+  linkedin: optionalWebUrlSchema,
+  github: optionalWebUrlSchema,
+  links: z.array(careerLinkSchema).max(10).default([]),
   targetRoles: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
+  careerInterests: z.array(z.string().trim().min(1).max(100)).max(20).optional().default([]),
+  preferredLocations: z.array(z.string().trim().min(1).max(120)).max(12).optional().default([]),
+  workMode: z.enum(WORK_MODES).optional().default('unspecified'),
   yearsExperience: z.number().int().min(0).max(60).nullable().optional().default(null),
   experience: z.array(experienceItemSchema).max(30).default([]),
   education: z.array(educationItemSchema).max(20).default([]),
   skills: z.array(skillGroupSchema).max(15).default([]),
-  projects: z.array(projectItemSchema).max(30).default([]),
-  certifications: z.array(certificationItemSchema).max(30).default([]),
+  projects: z.array(careerProjectItemSchema).max(30).default([]),
+  certifications: z.array(careerCertificationItemSchema).max(30).default([]),
   achievements: z.array(achievementItemSchema).max(30).default([]),
   languages: z.array(languageItemSchema).max(20).default([]),
 });
+
+export function extractLegacyProfileDefaults(user = null) {
+  if (!user || typeof user !== 'object') {
+    return { headline: '', summary: '', phone: '', location: '', hasLegacyData: false };
+  }
+  const headline = clean(user.profession, 180);
+  const summary = clean(user.bio, 3000);
+  const phone = clean(user.phone, 50);
+  const location = clean(user.location, 140);
+  return {
+    headline,
+    summary,
+    phone,
+    location,
+    hasLegacyData: Boolean(headline || summary || phone || location),
+  };
+}
 
 export function normalizeCareerProfile(raw = {}, fallbackUser = null) {
   const source = raw && typeof raw === 'object' ? raw : {};
@@ -87,19 +194,26 @@ export function normalizeCareerProfile(raw = {}, fallbackUser = null) {
     summary: clean(source.summary || fallbackUser?.bio, 3000),
     phone: clean(source.phone || fallbackUser?.phone, 50),
     location: clean(source.location || fallbackUser?.location, 140),
-    website: clean(source.website, 500),
-    linkedin: clean(source.linkedin, 500),
-    github: clean(source.github, 500),
+    website: cleanSafeUrl(source.website, 500),
+    linkedin: cleanSafeUrl(source.linkedin, 500),
+    github: cleanSafeUrl(source.github, 500),
     links: Array.isArray(source.links)
       ? source.links.slice(0, 10).map((l) => ({
           id: clean(l?.id, 80) || uuidv4(),
           label: clean(l?.label, 60),
-          url: clean(l?.url, 500),
+          url: cleanSafeUrl(l?.url, 500),
         }))
       : [],
     targetRoles: Array.isArray(source.targetRoles)
-      ? source.targetRoles.slice(0, 12).map((r) => clean(r, 100)).filter(Boolean)
+      ? Array.from(new Set(source.targetRoles.slice(0, 12).map((r) => clean(r, 100)).filter(Boolean)))
       : [],
+    careerInterests: Array.isArray(source.careerInterests)
+      ? Array.from(new Set(source.careerInterests.slice(0, 20).map((r) => clean(r, 100)).filter(Boolean)))
+      : [],
+    preferredLocations: Array.isArray(source.preferredLocations)
+      ? Array.from(new Set(source.preferredLocations.slice(0, 12).map((r) => clean(r, 120)).filter(Boolean)))
+      : [],
+    workMode: WORK_MODES.includes(source.workMode) ? source.workMode : 'unspecified',
     yearsExperience:
       source.yearsExperience !== null && source.yearsExperience !== undefined && source.yearsExperience !== ''
         ? Math.min(60, Math.max(0, Math.round(Number(source.yearsExperience) || 0)))
@@ -117,6 +231,9 @@ export function normalizeCareerProfile(raw = {}, fallbackUser = null) {
           summary: clean(e?.summary, 2000),
           bullets: Array.isArray(e?.bullets)
             ? e.bullets.slice(0, 25).map((b) => clean(b, 500)).filter(Boolean)
+            : [],
+          achievements: Array.isArray(e?.achievements)
+            ? e.achievements.slice(0, 20).map((a) => clean(a, 500)).filter(Boolean)
             : [],
         }))
       : [],
@@ -139,25 +256,19 @@ export function normalizeCareerProfile(raw = {}, fallbackUser = null) {
       : [],
     skills:
       Array.isArray(source.skills) && source.skills.length > 0
-        ? source.skills.slice(0, 15).map((g) => ({
-            id: clean(g?.id, 80) || uuidv4(),
-            category: clean(g?.category, 80) || 'Skills',
-            items: Array.isArray(g?.items)
-              ? g.items.slice(0, 50).map((i) => clean(i, 100)).filter(Boolean)
-              : [],
-          }))
+        ? source.skills.slice(0, 15).map(normalizeSkillGroup)
         : [
-            { id: 'technical', category: 'Technical Skills', items: [] },
-            { id: 'tools', category: 'Tools & Platforms', items: [] },
-            { id: 'soft', category: 'Soft Skills', items: [] },
+            { id: 'technical', category: 'Technical Skills', items: [], entries: [] },
+            { id: 'tools', category: 'Tools & Platforms', items: [], entries: [] },
+            { id: 'soft', category: 'Soft Skills', items: [], entries: [] },
           ],
     projects: Array.isArray(source.projects)
       ? source.projects.slice(0, 30).map((p) => ({
           id: clean(p?.id, 80) || uuidv4(),
           name: clean(p?.name, 150),
           role: clean(p?.role, 120),
-          url: clean(p?.url, 500),
-          repoUrl: clean(p?.repoUrl, 500),
+          url: cleanSafeUrl(p?.url, 500),
+          repoUrl: cleanSafeUrl(p?.repoUrl, 500),
           startDate: clean(p?.startDate, 40),
           endDate: clean(p?.endDate, 40),
           techStack: Array.isArray(p?.techStack)
@@ -176,7 +287,8 @@ export function normalizeCareerProfile(raw = {}, fallbackUser = null) {
           issuer: clean(c?.issuer, 150),
           issueDate: clean(c?.issueDate, 40),
           expiryDate: clean(c?.expiryDate, 40),
-          credentialUrl: clean(c?.credentialUrl, 500),
+          credentialId: clean(c?.credentialId, 120),
+          credentialUrl: cleanSafeUrl(c?.credentialUrl, 500),
         }))
       : [],
     achievements: Array.isArray(source.achievements)
@@ -201,19 +313,55 @@ export function normalizeCareerProfile(raw = {}, fallbackUser = null) {
 
 export function computeCareerProfileCompleteness(profile) {
   const p = normalizeCareerProfile(profile);
-  const checks = [
-    { key: 'headline', label: 'Professional Headline', done: Boolean(p.headline) },
-    { key: 'summary', label: 'Career Summary', done: Boolean(p.summary && p.summary.length >= 25) },
-    { key: 'contact', label: 'Contact & Links', done: Boolean(p.phone || p.location || p.linkedin || p.github || p.website) },
-    { key: 'experience', label: 'Work Experience', done: p.experience.length > 0 },
-    { key: 'education', label: 'Education', done: p.education.length > 0 },
-    { key: 'skills', label: 'Skills', done: p.skills.some((g) => (g.items || []).length > 0) },
-    { key: 'projects', label: 'Projects', done: p.projects.length > 0 },
+  const coreChecks = [
+    { key: 'headline', label: 'Professional Headline', done: Boolean(p.headline), hint: 'Add your role title or career focus.' },
+    { key: 'summary', label: 'Career Summary', done: Boolean(p.summary && p.summary.length >= 25), hint: 'Write a short summary (at least 25 characters).' },
+    { key: 'contact', label: 'Contact & Links', done: Boolean(p.phone || p.location || p.linkedin || p.github || p.website), hint: 'Add phone, location, LinkedIn, GitHub, or website.' },
+    { key: 'experience', label: 'Work Experience', done: p.experience.length > 0, hint: 'Add at least one work or internship entry.' },
+    { key: 'education', label: 'Education', done: p.education.length > 0, hint: 'Add your degree or academic qualification.' },
+    { key: 'skills', label: 'Skills', done: p.skills.some((g) => (g.items || []).length > 0), hint: 'Add technical or non-technical skills.' },
+    { key: 'projects', label: 'Projects', done: p.projects.length > 0, hint: 'Add a project showing practical work.' },
   ];
-  const completed = checks.filter((c) => c.done).length;
-  const percent = Math.round((completed / checks.length) * 100);
-  const missing = checks.filter((c) => !c.done).map((c) => c.label);
-  return { percent, completed, total: checks.length, missing };
+
+  const extendedSections = [
+    ...coreChecks,
+    {
+      key: 'certifications',
+      label: 'Certifications',
+      done: p.certifications.length > 0,
+      optional: true,
+      hint: 'Optional: add relevant certifications or credentials.',
+    },
+    {
+      key: 'achievementsLanguages',
+      label: 'Achievements & Languages',
+      done: p.achievements.length > 0 || p.languages.length > 0,
+      optional: true,
+      hint: 'Optional: add notable achievements or spoken languages.',
+    },
+    {
+      key: 'preferences',
+      label: 'Career Preferences',
+      done: p.targetRoles.length > 0 || p.careerInterests.length > 0 || p.preferredLocations.length > 0 || p.workMode !== 'unspecified',
+      optional: true,
+      hint: 'Optional: set target roles, locations, work mode, or interests.',
+    },
+  ];
+
+  const completed = coreChecks.filter((c) => c.done).length;
+  const percent = Math.round((completed / coreChecks.length) * 100);
+  const missing = coreChecks.filter((c) => !c.done).map((c) => c.label);
+  const completedAll = extendedSections.filter((s) => s.done).length;
+
+  return {
+    percent,
+    completed,
+    total: coreChecks.length,
+    missing,
+    completedAll,
+    totalAll: extendedSections.length,
+    sections: extendedSections,
+  };
 }
 
 export const folderCreateSchema = z.object({
