@@ -63,3 +63,19 @@ export const importLimiter = rateLimit({
   legacyHeaders: false,
   message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many document imports. Please try again shortly.' } },
 });
+
+export const paymentLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many payment requests. Please try again shortly.' } },
+});
+
+export const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many session refresh requests. Please try again shortly.' } },
+});

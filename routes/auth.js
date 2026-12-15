@@ -9,7 +9,7 @@ import { users } from '../lib/db.js';
 import { validateBody } from '../middleware/validate.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import authMiddleware from '../middleware/auth.js';
-import { authLoginLimiter, otpLimiter, passwordResetLimiter } from '../middleware/rateLimiters.js';
+import { authLoginLimiter, otpLimiter, passwordResetLimiter, refreshLimiter } from '../middleware/rateLimiters.js';
 import AppError from '../shared/errors/AppError.js';
 import { sendVerifyEmailOtp, sendForgotPasswordOtp } from '../email/index.js';
 import {
@@ -638,6 +638,7 @@ router.post(
 // ===== Refresh token (rotating with hash verification) =====
 router.post(
   '/refresh',
+  refreshLimiter,
   asyncHandler(async (req, res) => {
     const refreshToken = req.cookies?.refreshToken;
     if (!refreshToken) {

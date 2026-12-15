@@ -30,8 +30,8 @@ async function sendAdminNotification({ name, email, phone, subject, message }) {
   const adminEmail = process.env.ADMIN_EMAIL;
 
   if (!emailClient) {
-    console.warn('[Contact] Email client not configured; contact message logged only.');
-    return { sent: true };
+    console.warn('[Contact] Email client not configured; cannot deliver contact message.');
+    return { sent: false, code: 'EMAIL_NOT_CONFIGURED', status: 503, message: 'Email delivery service is not configured on this server.' };
   }
   if (!adminEmail) {
     console.warn('[Contact] ADMIN_EMAIL is not configured; cannot forward contact submission.');

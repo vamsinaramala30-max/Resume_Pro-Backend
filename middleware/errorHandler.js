@@ -11,7 +11,7 @@ export default function errorHandler(err, req, res, next) {
     code = err.code || 'UPLOAD_ERROR';
     expose = true;
     if (err.code === 'LIMIT_FILE_SIZE') {
-      message = 'File too large. Maximum allowed size is 2 MB.';
+      message = 'Uploaded file exceeds the maximum allowed size limit.';
     }
   } else if (typeof err?.message === 'string' && err.message.startsWith('CORS policy blocked origin')) {
     status = 403;

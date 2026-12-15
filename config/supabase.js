@@ -23,6 +23,10 @@ export function getAvatarBucket() {
   return process.env.SUPABASE_AVATAR_BUCKET || 'avatars';
 }
 
+export function getDocumentsBucket() {
+  return process.env.SUPABASE_DOCUMENTS_BUCKET || 'career-documents';
+}
+
 export async function initSupabase() {
   if (!supabaseAdmin) {
     console.error('[Supabase] SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing.');

@@ -4,28 +4,40 @@ import {
   chatWithUsage,
   streamChat,
   improveContent,
+  suggestSkills,
+  tailorResumeToJob,
   analyzeATS,
   generateSummary,
+  generateCoverLetter,
   suggestMetrics,
   isAIConfigured,
+  getConfiguredModel,
 } from '../services/ai.service.js';
+import {
+  getUserAiUsage,
+  reserveAiQuotaSlot,
+  isMissingUsageTableError,
+} from '../services/aiQuota.service.js';
+import { analyzeResumeDeterministic } from '../services/atsAnalyzer.service.js';
 import { analyzeSection as analyzeResumeSection, getSuggestions, actionVerbs } from '../services/resume.service.js';
 import authMiddleware from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
-import { validateBody } from '../middleware/validate.js';
+import { validateBody, validateParams } from '../middleware/validate.js';
 import { aiLimiter } from '../middleware/rateLimiters.js';
 import AppError from '../shared/errors/AppError.js';
-import { users, aiUsageLogs } from '../lib/db.js';
-import { getUserEntitlements } from '../utils/premium.js';
+import { users, coverLetters } from '../lib/db.js';
+import { isAccountActive } from '../utils/premium.js';
 
 const router = express.Router();
 
-// Public AI availability check (no secrets or OpenAI calls)
+// Public AI availability check (never exposes API keys or secrets)
 router.get('/status', (req, res) => {
+  const configured = isAIConfigured();
   res.json({
     ok: true,
-    available: isAIConfigured(),
-    provider: isAIConfigured() ? 'openai' : null,
+    available: configured,
+    provider: configured ? 'openai' : null,
+    model: configured ? getConfiguredModel() : null,
   });
 });
 
@@ -33,6 +45,22 @@ router.get('/status', (req, res) => {
 router.get('/verbs', (req, res) => {
   res.json(actionVerbs);
 });
+
+async function loadActiveUser(userId) {
+  const user = await users.findById(userId);
+  if (!user) {
+    throw new AppError({ statusCode: 401, code: 'UNAUTHENTICATED', message: 'User not found', expose: true });
+  }
+  if (!isAccountActive(user)) {
+    throw new AppError({
+      statusCode: 403,
+      code: 'ACCOUNT_SUSPENDED',
+      message: 'Your account is not active.',
+      expose: true,
+    });
+  }
+  return user;
+}
 
 async function enforceAiAccessAndQuota(req, res, next) {
   if (!isAIConfigured()) {
@@ -46,48 +74,39 @@ async function enforceAiAccessAndQuota(req, res, next) {
     );
   }
 
-  const user = await users.findById(req.user.id);
-  if (!user) {
-    return next(new AppError({ statusCode: 401, code: 'UNAUTHENTICATED', message: 'User not found', expose: true }));
-  }
-
-  const entitlements = getUserEntitlements(user);
-  const dailyLimit = entitlements.aiDailyLimit || 10;
-
-  try {
-    const usedToday = await aiUsageLogs.countTodayByUser(user.id);
-    if (usedToday >= dailyLimit) {
-      return next(
-        new AppError({
-          statusCode: 429,
-          code: 'AI_QUOTA_EXCEEDED',
-          message: `Daily AI limit reached (${dailyLimit} requests/day). Upgrade to Pro for higher limits.`,
-          expose: true,
-        })
-      );
-    }
-  } catch {
-    // Allow if ai_usage_logs table is not yet migrated; rate limiter still protects route
-  }
-
+  const user = await loadActiveUser(req.user.id);
+  const quotaSlot = await reserveAiQuotaSlot(user);
   req.dbUser = user;
+  req.aiQuotaSlot = quotaSlot;
   next();
 }
 
-async function logAiUsage(userId, endpoint, result) {
-  try {
-    await aiUsageLogs.record({
-      userId,
-      endpoint,
-      model: result?.model || 'gpt-4o-mini',
-      promptTokens: result?.usage?.promptTokens || 0,
-      completionTokens: result?.usage?.completionTokens || 0,
-      status: 'success',
-    });
-  } catch {
-    // Best-effort logging
-  }
+function enrichContextWithUser(resumeContext, dbUser) {
+  const base = resumeContext && typeof resumeContext === 'object' ? resumeContext : {};
+  return {
+    ...base,
+    profession: base.profession || base?.basics?.headline || dbUser?.profession || '',
+    location: base.location || base?.basics?.location || dbUser?.location || '',
+    bio: base.bio || dbUser?.bio || '',
+  };
 }
+
+// Authenticated AI usage & quota endpoint (zero cost)
+router.get(
+  '/usage',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    const user = await loadActiveUser(req.user.id);
+    const usage = await getUserAiUsage(user);
+    res.json({
+      ok: true,
+      available: isAIConfigured(),
+      provider: isAIConfigured() ? 'openai' : null,
+      model: isAIConfigured() ? getConfiguredModel() : null,
+      usage,
+    });
+  })
+);
 
 const messageSchema = z.object({
   role: z.enum(['user', 'assistant']),
@@ -107,14 +126,25 @@ router.post(
   validateBody(chatBodySchema),
   asyncHandler(enforceAiAccessAndQuota),
   asyncHandler(async (req, res) => {
-    const { messages, resumeContext } = req.body;
-    const result = await chatWithUsage(messages, resumeContext || {});
-    await logAiUsage(req.user.id, 'chat', result);
-    res.json({ ok: true, message: result.content });
+    const slot = req.aiQuotaSlot;
+    try {
+      const { messages, resumeContext } = req.body;
+      const enriched = enrichContextWithUser(resumeContext, req.dbUser);
+      const result = await chatWithUsage(messages, enriched);
+      const aiUsage = await slot.commit({
+        endpoint: 'chat',
+        model: result.model,
+        promptTokens: result.usage?.promptTokens || 0,
+        completionTokens: result.usage?.completionTokens || 0,
+      });
+      res.json({ ok: true, message: result.content, aiUsage });
+    } finally {
+      slot?.release();
+    }
   })
 );
 
-// Streaming chat endpoint
+// Streaming chat endpoint (deducts quota ONLY if stream yields content and completes cleanly)
 router.post(
   '/stream',
   authMiddleware,
@@ -122,36 +152,51 @@ router.post(
   validateBody(chatBodySchema),
   asyncHandler(enforceAiAccessAndQuota),
   async (req, res, next) => {
+    const slot = req.aiQuotaSlot;
     const controller = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
 
+    let emittedChunks = 0;
     try {
       const { messages, resumeContext } = req.body;
+      const enriched = enrichContextWithUser(resumeContext, req.dbUser);
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
 
-      for await (const chunk of streamChat(messages, resumeContext || {}, { signal: controller.signal })) {
+      for await (const chunk of streamChat(messages, enriched, { signal: controller.signal })) {
+        emittedChunks += 1;
         res.write(`data: ${JSON.stringify({ chunk })}\n\n`);
       }
+
+      if (emittedChunks > 0 && !controller.signal.aborted) {
+        const aiUsage = await slot.commit({
+          endpoint: 'stream',
+          model: getConfiguredModel(),
+        });
+        res.write(`data: ${JSON.stringify({ aiUsage })}\n\n`);
+      }
+
       res.write('data: [DONE]\n\n');
       res.end();
-      await logAiUsage(req.user.id, 'stream', { model: process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini' });
     } catch (err) {
       if (controller.signal.aborted) return;
       if (!res.headersSent) return next(err);
-      res.write(`data: ${JSON.stringify({ error: 'AI stream interrupted' })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: err?.message || 'AI stream interrupted' })}\n\n`);
       res.end();
+    } finally {
+      slot?.release();
     }
   }
 );
 
-// Improve content endpoint
+// Improve content endpoint (rewrite, grammar, concise, impact)
 const improveSchema = z.object({
   content: z.string().trim().min(2).max(5000),
-  section: z.string().trim().max(40).optional(),
+  section: z.enum(['summary', 'experience', 'projects', 'skills', 'education', 'other']).default('other'),
+  mode: z.enum(['rewrite', 'grammar', 'concise', 'impact']).default('rewrite'),
   context: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -162,10 +207,96 @@ router.post(
   validateBody(improveSchema),
   asyncHandler(enforceAiAccessAndQuota),
   asyncHandler(async (req, res) => {
-    const { content, section = 'other', context = {} } = req.body;
-    const result = await improveContent(content, section, context);
-    await logAiUsage(req.user.id, 'improve', result);
-    res.json({ ok: true, improved: result.content, section });
+    const slot = req.aiQuotaSlot;
+    try {
+      const { content, section, mode, context = {} } = req.body;
+      const result = await improveContent(content, section, enrichContextWithUser(context, req.dbUser), { mode });
+      const aiUsage = await slot.commit({
+        endpoint: `improve:${mode}`,
+        model: result.model,
+        promptTokens: result.usage?.promptTokens || 0,
+        completionTokens: result.usage?.completionTokens || 0,
+      });
+      res.json({
+        ok: true,
+        improved: result.content,
+        explanation: result.explanation,
+        changes: result.changes,
+        section,
+        mode,
+        aiUsage,
+      });
+    } finally {
+      slot?.release();
+    }
+  })
+);
+
+// Suggest relevant skills based on profile & optional JD
+const skillsSchema = z.object({
+  resumeData: z.record(z.string(), z.unknown()),
+  targetRole: z.string().trim().max(150).optional(),
+  jobDescription: z.string().max(6000).optional(),
+});
+
+router.post(
+  '/skills',
+  authMiddleware,
+  aiLimiter,
+  validateBody(skillsSchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  asyncHandler(async (req, res) => {
+    const slot = req.aiQuotaSlot;
+    try {
+      const { resumeData, targetRole = '', jobDescription = '' } = req.body;
+      const result = await suggestSkills(resumeData, { targetRole, jobDescription });
+      const aiUsage = await slot.commit({
+        endpoint: 'skills',
+        model: result.model,
+        promptTokens: result.usage?.promptTokens || 0,
+        completionTokens: result.usage?.completionTokens || 0,
+      });
+      res.json({
+        ok: true,
+        groups: result.groups,
+        note: result.note,
+        aiUsage,
+      });
+    } finally {
+      slot?.release();
+    }
+  })
+);
+
+// Job-specific resume tailoring endpoint
+const tailorSchema = z.object({
+  resumeData: z.record(z.string(), z.unknown()),
+  jobDescription: z.string().trim().min(30, 'Please paste a job description (at least 30 characters).').max(8000),
+  targetRole: z.string().trim().max(150).optional(),
+});
+
+router.post(
+  '/tailor',
+  authMiddleware,
+  aiLimiter,
+  validateBody(tailorSchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  asyncHandler(async (req, res) => {
+    const slot = req.aiQuotaSlot;
+    try {
+      const { resumeData, jobDescription, targetRole = '' } = req.body;
+      const result = await tailorResumeToJob(resumeData, jobDescription, { targetRole });
+      const aiUsage = await slot.commit({
+        endpoint: 'tailor',
+        model: result._meta?.model,
+        promptTokens: result._meta?.usage?.promptTokens || 0,
+        completionTokens: result._meta?.usage?.completionTokens || 0,
+      });
+      const { _meta, ...payload } = result;
+      res.json({ ok: true, ...payload, aiUsage });
+    } finally {
+      slot?.release();
+    }
   })
 );
 
@@ -182,11 +313,21 @@ router.post(
   validateBody(atsSchema),
   asyncHandler(enforceAiAccessAndQuota),
   asyncHandler(async (req, res) => {
-    const { resumeData, jobDescription = '' } = req.body;
-    const analysis = await analyzeATS(resumeData, jobDescription);
-    await logAiUsage(req.user.id, 'ats', analysis._meta);
-    const { _meta, ...payload } = analysis;
-    res.json({ ok: true, ...payload });
+    const slot = req.aiQuotaSlot;
+    try {
+      const { resumeData, jobDescription = '' } = req.body;
+      const analysis = await analyzeATS(resumeData, jobDescription);
+      const aiUsage = await slot.commit({
+        endpoint: 'ats',
+        model: analysis._meta?.model,
+        promptTokens: analysis._meta?.usage?.promptTokens || 0,
+        completionTokens: analysis._meta?.usage?.completionTokens || 0,
+      });
+      const { _meta, ...payload } = analysis;
+      res.json({ ok: true, ...payload, aiUsage });
+    } finally {
+      slot?.release();
+    }
   })
 );
 
@@ -202,9 +343,161 @@ router.post(
   validateBody(summarySchema),
   asyncHandler(enforceAiAccessAndQuota),
   asyncHandler(async (req, res) => {
-    const result = await generateSummary(req.body.userProfile);
-    await logAiUsage(req.user.id, 'summary', result);
-    res.json({ ok: true, summary: result.content });
+    const slot = req.aiQuotaSlot;
+    try {
+      const result = await generateSummary(enrichContextWithUser(req.body.userProfile, req.dbUser));
+      const aiUsage = await slot.commit({
+        endpoint: 'summary',
+        model: result.model,
+        promptTokens: result.usage?.promptTokens || 0,
+        completionTokens: result.usage?.completionTokens || 0,
+      });
+      res.json({ ok: true, summary: result.content, rationale: result.rationale, aiUsage });
+    } finally {
+      slot?.release();
+    }
+  })
+);
+
+// Generate AI Cover Letter endpoint
+const coverLetterGenSchema = z.object({
+  resumeData: z.record(z.string(), z.unknown()),
+  jobDescription: z.string().max(8000).optional(),
+  targetRole: z.string().trim().max(150).optional(),
+  companyName: z.string().trim().max(150).optional(),
+  hiringManager: z.string().trim().max(120).optional(),
+  tone: z.enum(['professional', 'enthusiastic', 'concise', 'executive']).default('professional'),
+  additionalNotes: z.string().max(800).optional(),
+});
+
+router.post(
+  '/cover-letter',
+  authMiddleware,
+  aiLimiter,
+  validateBody(coverLetterGenSchema),
+  asyncHandler(enforceAiAccessAndQuota),
+  asyncHandler(async (req, res) => {
+    const slot = req.aiQuotaSlot;
+    try {
+      const result = await generateCoverLetter(req.body.resumeData, req.body);
+      const aiUsage = await slot.commit({
+        endpoint: 'cover-letter',
+        model: result._meta?.model,
+        promptTokens: result._meta?.usage?.promptTokens || 0,
+        completionTokens: result._meta?.usage?.completionTokens || 0,
+      });
+      const { _meta, ...payload } = result;
+      res.json({ ok: true, coverLetter: payload, aiUsage });
+    } finally {
+      slot?.release();
+    }
+  })
+);
+
+// Cover Letter CRUD (saved letters)
+const coverLetterSaveSchema = z.object({
+  resumeId: z.string().uuid().nullable().optional(),
+  title: z.string().trim().min(1).max(200),
+  targetRole: z.string().trim().max(150).default(''),
+  companyName: z.string().trim().max(150).default(''),
+  tone: z.enum(['professional', 'enthusiastic', 'concise', 'executive']).default('professional'),
+  subject: z.string().trim().max(240).default(''),
+  greeting: z.string().trim().max(120).default(''),
+  body: z.string().trim().min(10).max(8000),
+  signOff: z.string().trim().max(160).default(''),
+  highlightsUsed: z.array(z.string().max(300)).max(12).default([]),
+});
+
+const idParamSchema = z.object({
+  id: z.string().uuid('Invalid cover letter ID'),
+});
+
+router.get(
+  '/cover-letters',
+  authMiddleware,
+  asyncHandler(async (req, res) => {
+    try {
+      const list = await coverLetters.findByUser(req.user.id);
+      res.json({ ok: true, coverLetters: list });
+    } catch (err) {
+      if (isMissingUsageTableError(err)) {
+        return res.json({ ok: true, coverLetters: [], storageUnavailable: true });
+      }
+      throw err;
+    }
+  })
+);
+
+router.post(
+  '/cover-letters',
+  authMiddleware,
+  validateBody(coverLetterSaveSchema),
+  asyncHandler(async (req, res) => {
+    try {
+      const saved = await coverLetters.create({ userId: req.user.id, ...req.body });
+      res.status(201).json({ ok: true, coverLetter: saved });
+    } catch (err) {
+      if (isMissingUsageTableError(err)) {
+        throw new AppError({
+          statusCode: 503,
+          code: 'COVER_LETTER_STORAGE_UNAVAILABLE',
+          message: 'Cloud cover letter table is not yet migrated; your draft remains saved locally.',
+          expose: true,
+        });
+      }
+      throw err;
+    }
+  })
+);
+
+router.put(
+  '/cover-letters/:id',
+  authMiddleware,
+  validateParams(idParamSchema),
+  validateBody(coverLetterSaveSchema.partial()),
+  asyncHandler(async (req, res) => {
+    try {
+      const updated = await coverLetters.update(req.params.id, req.user.id, req.body);
+      if (!updated) {
+        throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Cover letter not found', expose: true });
+      }
+      res.json({ ok: true, coverLetter: updated });
+    } catch (err) {
+      if (isMissingUsageTableError(err)) {
+        throw new AppError({
+          statusCode: 503,
+          code: 'COVER_LETTER_STORAGE_UNAVAILABLE',
+          message: 'Cloud cover letter table is not yet migrated; your draft remains saved locally.',
+          expose: true,
+        });
+      }
+      throw err;
+    }
+  })
+);
+
+router.delete(
+  '/cover-letters/:id',
+  authMiddleware,
+  validateParams(idParamSchema),
+  asyncHandler(async (req, res) => {
+    try {
+      const deleted = await coverLetters.delete(req.params.id, req.user.id);
+      if (!deleted) {
+        throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Cover letter not found', expose: true });
+      }
+      res.json({ ok: true, message: 'Cover letter deleted' });
+    } catch (err) {
+      if (isMissingUsageTableError(err)) {
+        throw new AppError({
+          statusCode: 503,
+          code: 'COVER_LETTER_STORAGE_UNAVAILABLE',
+          message: 'Cloud cover letter table is not yet migrated.',
+          expose: true,
+        });
+      }
+      throw err;
+    }
   })
 );
 
@@ -221,17 +514,28 @@ router.post(
   validateBody(metricsSchema),
   asyncHandler(enforceAiAccessAndQuota),
   asyncHandler(async (req, res) => {
-    const { role, industry = 'technology' } = req.body;
-    const result = await suggestMetrics(role, industry);
-    await logAiUsage(req.user.id, 'metrics', result);
-    res.json({ ok: true, metrics: result.content, role, industry });
+    const slot = req.aiQuotaSlot;
+    try {
+      const { role, industry = 'technology' } = req.body;
+      const result = await suggestMetrics(role, industry);
+      const aiUsage = await slot.commit({
+        endpoint: 'metrics',
+        model: result.model,
+        promptTokens: result.usage?.promptTokens || 0,
+        completionTokens: result.usage?.completionTokens || 0,
+      });
+      res.json({ ok: true, metrics: result.content, role, industry, aiUsage });
+    } finally {
+      slot?.release();
+    }
   })
 );
 
-// Deterministic resume section analysis (authenticated)
+// Deterministic resume section & ATS diagnostic (authenticated, zero AI quota cost)
 const analyzeSchema = z.object({
   section: z.string().trim().min(1).max(40),
   data: z.unknown(),
+  jobDescription: z.string().max(8000).optional(),
 });
 
 router.post(
@@ -239,7 +543,11 @@ router.post(
   authMiddleware,
   validateBody(analyzeSchema),
   asyncHandler(async (req, res) => {
-    const { section, data } = req.body;
+    const { section, data, jobDescription = '' } = req.body;
+    if (section === 'ats') {
+      const diagnostic = analyzeResumeDeterministic(data, jobDescription);
+      return res.json({ ok: true, diagnostic });
+    }
     const analysis = analyzeResumeSection(section, data);
     const suggestions = getSuggestions(section, data);
     res.json({ ok: true, analysis, suggestions });
