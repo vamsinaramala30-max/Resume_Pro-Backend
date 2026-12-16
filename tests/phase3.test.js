@@ -12,8 +12,8 @@ import {
   PREMIUM_TEMPLATE_IDS,
   TEMPLATE_CATALOG,
 } from '../config/templates.js';
-import { jsPDF } from '../../Resume_Pro_Frontend/node_modules/jspdf/dist/jspdf.es.min.js';
-import { Document, Packer, Paragraph, TextRun } from '../../Resume_Pro_Frontend/node_modules/docx/dist/index.mjs';
+import { jsPDF } from 'jspdf';
+import { Document, Packer, Paragraph, TextRun } from 'docx';
 
 test('parseResumeTextToV2 extracts structured Schema v2 resume sections from plain text', () => {
   const sampleText = `

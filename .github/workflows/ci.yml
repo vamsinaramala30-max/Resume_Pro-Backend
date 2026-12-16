@@ -25,10 +25,10 @@ jobs:
       NODE_ENV: test
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -212,7 +212,7 @@ jobs:
           --health-retries=10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Ensure PostgreSQL client is available
         shell: bash
@@ -312,16 +312,75 @@ jobs:
           $$;
           SQL
 
+      - name: Replay idempotent migrations (003+) and verify invariants
+        id: migrations_replay
+        shell: bash
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: ci_test
+          PGPASSWORD: ci_test_password_only
+          PGDATABASE: resume_pro_ci_test
+        run: |
+          set -euo pipefail
+
+          BEFORE_COUNTS=$(psql -tAc "SELECT (SELECT COUNT(*) FROM public.skill_categories), (SELECT COUNT(*) FROM public.skill_catalog), (SELECT COUNT(*) FROM public.skill_topics), (SELECT COUNT(*) FROM public.assessment_questions);")
+
+          REPLAYED=0
+          while IFS= read -r migration; do
+            base=$(basename "$migration")
+            num=${base%%_*}
+            if [ "$((10#$num))" -lt 3 ]; then
+              continue
+            fi
+            echo "Replaying idempotent migration ${migration}..."
+            if ! psql -v ON_ERROR_STOP=1 -f "$migration" >/dev/null; then
+              echo "::error file=${migration}::Idempotency replay failed: ${migration}"
+              exit 1
+            fi
+            REPLAYED=$((REPLAYED + 1))
+          done < <(LC_ALL=C printf '%s\n' migrations/[0-9][0-9][0-9]_*.sql | LC_ALL=C sort)
+
+          AFTER_COUNTS=$(psql -tAc "SELECT (SELECT COUNT(*) FROM public.skill_categories), (SELECT COUNT(*) FROM public.skill_catalog), (SELECT COUNT(*) FROM public.skill_topics), (SELECT COUNT(*) FROM public.assessment_questions);")
+          if [ "$BEFORE_COUNTS" != "$AFTER_COUNTS" ]; then
+            echo "::error::Seeded catalog counts changed after idempotent replay: before=${BEFORE_COUNTS}, after=${AFTER_COUNTS}"
+            exit 1
+          fi
+
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF to_regclass('public.idx_resume_versions_unique_number') IS NULL THEN
+              RAISE EXCEPTION 'Missing unique index public.idx_resume_versions_unique_number after migration replay';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1
+              FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public'
+                AND c.relname = 'user_profiles'
+                AND 'security_invoker=true' = ANY(COALESCE(c.reloptions, ARRAY[]::text[]))
+            ) THEN
+              RAISE EXCEPTION 'public.user_profiles missing security_invoker=true after migration replay';
+            END IF;
+          END
+          $$;
+          SQL
+
+          echo "Verified idempotent replay across ${REPLAYED} migrations with invariant counts (${AFTER_COUNTS})."
+
       - name: Publish migration check summary
         if: always()
         shell: bash
         env:
           MIGRATIONS_OUTCOME: ${{ steps.migrations.outcome }}
+          REPLAY_OUTCOME: ${{ steps.migrations_replay.outcome }}
         run: |
           {
             echo "### Isolated PostgreSQL 16 Migration Verification"
-            echo "- Outcome: \`${MIGRATIONS_OUTCOME}\`"
-            echo "- Applied numbered migrations (\`migrations/001..012\`) against an ephemeral \`postgres:16-alpine\` test container."
+            echo "- Initial application (\`001..012\`): \`${MIGRATIONS_OUTCOME}\`"
+            echo "- Idempotent replay (\`003..012\` + invariants): \`${REPLAY_OUTCOME}\`"
+            echo "- Executed strictly against an ephemeral \`postgres:16-alpine\` test container."
             echo "- Zero production credentials or production databases were used."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -331,10 +390,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
