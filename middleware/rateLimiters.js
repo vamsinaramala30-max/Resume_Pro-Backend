@@ -29,13 +29,39 @@ export const passwordResetLimiter = rateLimit({
   message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many reset attempts. Try again later.' } },
 });
 
-export const aiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 40,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many AI requests. Please slow down.' } },
-});
+export function createAiLimiter(overrides = {}) {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 40,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: userOrIpKey,
+    handler: (req, res) => {
+      const resetMs = req.rateLimit?.resetTime
+        ? new Date(req.rateLimit.resetTime).getTime() - Date.now()
+        : 60_000;
+      const retryAfterSeconds = Math.max(1, Math.ceil(resetMs / 1000));
+      if (!res.getHeader('Retry-After')) {
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+      }
+      res.status(429).json({
+        ok: false,
+        success: false,
+        error: {
+          code: 'RATE_LIMITED',
+          message: `Too many AI requests. Please wait ${retryAfterSeconds}s and try again.`,
+          details: {
+            source: 'application_rate_limit',
+            retryAfterSeconds,
+          },
+        },
+      });
+    },
+    ...overrides,
+  });
+}
+
+export const aiLimiter = createAiLimiter();
 
 export const contactLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -92,6 +118,15 @@ export const assessmentReadLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: userOrIpKey,
   message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many assessment requests. Please slow down.' } },
+});
+
+export const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many file uploads. Please try again later.' } },
 });
 
 export const assessmentStartLimiter = rateLimit({

@@ -1,21 +1,21 @@
 import express from 'express';
 import { z } from 'zod';
 import {
-  chatWithUsage,
-  streamChat,
-  improveContent,
-  suggestSkills,
-  tailorResumeToJob,
-  analyzeATS,
-  generateSummary,
-  generateCoverLetter,
-  suggestMetrics,
-  isAIConfigured,
-  getConfiguredModel,
+  chatWithUsage as defaultChatWithUsage,
+  streamChat as defaultStreamChat,
+  improveContent as defaultImproveContent,
+  suggestSkills as defaultSuggestSkills,
+  tailorResumeToJob as defaultTailorResumeToJob,
+  analyzeATS as defaultAnalyzeATS,
+  generateSummary as defaultGenerateSummary,
+  generateCoverLetter as defaultGenerateCoverLetter,
+  suggestMetrics as defaultSuggestMetrics,
+  isAIConfigured as defaultIsAIConfigured,
+  getConfiguredModel as defaultGetConfiguredModel,
 } from '../services/ai.service.js';
 import {
-  getUserAiUsage,
-  reserveAiQuotaSlot,
+  getUserAiUsage as defaultGetUserAiUsage,
+  reserveAiQuotaSlot as defaultReserveAiQuotaSlot,
   isMissingUsageTableError,
 } from '../services/aiQuota.service.js';
 import { analyzeResumeDeterministic } from '../services/atsAnalyzer.service.js';
@@ -23,7 +23,7 @@ import { analyzeSection as analyzeResumeSection, getSuggestions, actionVerbs } f
 import defaultAuthMiddleware from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { validateBody, validateParams } from '../middleware/validate.js';
-import { aiLimiter } from '../middleware/rateLimiters.js';
+import { aiLimiter as defaultAiLimiter } from '../middleware/rateLimiters.js';
 import AppError from '../shared/errors/AppError.js';
 import {
   users as defaultUsers,
@@ -58,6 +58,20 @@ export async function deleteCoverLetterWithVersions(coverLetterId, userId, repos
 export function createAiRouter(deps = {}) {
   const router = express.Router();
   const authMiddleware = deps.authMiddleware || defaultAuthMiddleware;
+  const aiLimiter = deps.aiLimiter || defaultAiLimiter;
+  const chatWithUsage = deps.chatWithUsage || defaultChatWithUsage;
+  const streamChat = deps.streamChat || defaultStreamChat;
+  const improveContent = deps.improveContent || defaultImproveContent;
+  const suggestSkills = deps.suggestSkills || defaultSuggestSkills;
+  const tailorResumeToJob = deps.tailorResumeToJob || defaultTailorResumeToJob;
+  const analyzeATS = deps.analyzeATS || defaultAnalyzeATS;
+  const generateSummary = deps.generateSummary || defaultGenerateSummary;
+  const generateCoverLetter = deps.generateCoverLetter || defaultGenerateCoverLetter;
+  const suggestMetrics = deps.suggestMetrics || defaultSuggestMetrics;
+  const isAIConfigured = deps.isAIConfigured || defaultIsAIConfigured;
+  const getConfiguredModel = deps.getConfiguredModel || defaultGetConfiguredModel;
+  const getUserAiUsage = deps.getUserAiUsage || defaultGetUserAiUsage;
+  const reserveAiQuotaSlot = deps.reserveAiQuotaSlot || defaultReserveAiQuotaSlot;
   const users = deps.users || defaultUsers;
   const coverLetters = deps.coverLetters || defaultCoverLetters;
   const careerProfiles = deps.careerProfiles || defaultCareerProfiles;
@@ -67,6 +81,18 @@ export function createAiRouter(deps = {}) {
     skillCatalog: deps.skillCatalog || defaultSkillCatalog,
     skillCategories: deps.skillCategories || defaultSkillCategories,
   };
+
+function attachDisconnectAbort(res) {
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  res.on('close', onClose);
+  return {
+    signal: controller.signal,
+    cleanup: () => res.off?.('close', onClose) ?? res.removeListener?.('close', onClose),
+  };
+}
 
 // Public AI availability check (never exposes API keys or secrets)
 router.get('/status', (req, res) => {
@@ -100,23 +126,25 @@ async function loadActiveUser(userId) {
   return user;
 }
 
-async function enforceAiAccessAndQuota(req, res, next) {
-  if (!isAIConfigured()) {
-    return next(
-      new AppError({
-        statusCode: 503,
-        code: 'AI_UNAVAILABLE',
-        message: 'AI assistant is not configured on this server.',
-        expose: true,
-      })
-    );
-  }
+function enforceAiAccessAndQuota(quotaOptions = {}) {
+  return asyncHandler(async (req, res, next) => {
+    if (!isAIConfigured()) {
+      return next(
+        new AppError({
+          statusCode: 503,
+          code: 'AI_UNAVAILABLE',
+          message: 'AI assistant is not configured on this server.',
+          expose: true,
+        })
+      );
+    }
 
-  const user = await loadActiveUser(req.user.id);
-  const quotaSlot = await reserveAiQuotaSlot(user);
-  req.dbUser = user;
-  req.aiQuotaSlot = quotaSlot;
-  next();
+    const user = await loadActiveUser(req.user.id);
+    const quotaSlot = await reserveAiQuotaSlot(user, quotaOptions);
+    req.dbUser = user;
+    req.aiQuotaSlot = quotaSlot;
+    next();
+  });
 }
 
 function enrichContextWithUser(resumeContext, dbUser, extra = {}) {
@@ -189,20 +217,22 @@ const chatBodySchema = z.object({
   resumeContext: z.record(z.string(), z.unknown()).optional(),
 });
 
-// Chat endpoint (authenticated + rate-limited + quota-enforced)
+// Chat endpoint (authenticated + rate-limited + concurrency-guarded + quota-enforced)
 router.post(
   '/chat',
   authMiddleware,
   aiLimiter,
   validateBody(chatBodySchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota({ scope: 'chat', maxScopeConcurrent: 1 }),
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
+    const disconnect = attachDisconnectAbort(res);
     try {
       const { messages, resumeContext } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, resumeContext);
       const enriched = enrichContextWithUser(resumeContext, req.dbUser, extra);
-      const result = await chatWithUsage(messages, enriched);
+      const result = await chatWithUsage(messages, enriched, { signal: disconnect.signal });
+      if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
         endpoint: 'chat',
         model: result.model,
@@ -210,7 +240,13 @@ router.post(
         completionTokens: result.usage?.completionTokens || 0,
       });
       res.json({ ok: true, message: result.content, aiUsage });
+    } catch (err) {
+      if (disconnect.signal.aborted && !res.headersSent) {
+        return;
+      }
+      throw err;
     } finally {
+      disconnect.cleanup();
       slot?.release();
     }
   })
@@ -222,7 +258,7 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(chatBodySchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota({ scope: 'chat', maxScopeConcurrent: 1 }),
   async (req, res, next) => {
     const slot = req.aiQuotaSlot;
     const controller = new AbortController();
@@ -278,9 +314,10 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(improveSchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota(),
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
+    const disconnect = attachDisconnectAbort(res);
     try {
       const { content, section, mode, context = {} } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, context);
@@ -288,8 +325,9 @@ router.post(
         content,
         section,
         enrichContextWithUser(context, req.dbUser, extra),
-        { mode }
+        { mode, signal: disconnect.signal }
       );
+      if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
         endpoint: `improve:${mode}`,
         model: result.model,
@@ -305,7 +343,11 @@ router.post(
         mode,
         aiUsage,
       });
+    } catch (err) {
+      if (disconnect.signal.aborted && !res.headersSent) return;
+      throw err;
     } finally {
+      disconnect.cleanup();
       slot?.release();
     }
   })
@@ -323,9 +365,10 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(skillsSchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota(),
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
+    const disconnect = attachDisconnectAbort(res);
     try {
       const { resumeData, targetRole = '', jobDescription = '' } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
@@ -334,7 +377,9 @@ router.post(
         jobDescription,
         skillEvidence: extra.skillEvidence,
         careerContext: enrichContextWithUser({}, req.dbUser, extra),
+        signal: disconnect.signal,
       });
+      if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
         endpoint: 'skills',
         model: result.model,
@@ -347,7 +392,11 @@ router.post(
         note: result.note,
         aiUsage,
       });
+    } catch (err) {
+      if (disconnect.signal.aborted && !res.headersSent) return;
+      throw err;
     } finally {
+      disconnect.cleanup();
       slot?.release();
     }
   })
@@ -365,9 +414,10 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(tailorSchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota(),
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
+    const disconnect = attachDisconnectAbort(res);
     try {
       const { resumeData, jobDescription, targetRole = '' } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
@@ -375,7 +425,9 @@ router.post(
         targetRole,
         skillEvidence: extra.skillEvidence,
         careerContext: enrichContextWithUser({}, req.dbUser, extra),
+        signal: disconnect.signal,
       });
+      if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
         endpoint: 'tailor',
         model: result._meta?.model,
@@ -384,7 +436,11 @@ router.post(
       });
       const { _meta, ...payload } = result;
       res.json({ ok: true, ...payload, aiUsage });
+    } catch (err) {
+      if (disconnect.signal.aborted && !res.headersSent) return;
+      throw err;
     } finally {
+      disconnect.cleanup();
       slot?.release();
     }
   })
@@ -401,16 +457,19 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(atsSchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota(),
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
+    const disconnect = attachDisconnectAbort(res);
     try {
       const { resumeData, jobDescription = '' } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
       const analysis = await analyzeATS(resumeData, jobDescription, {
         skillEvidence: extra.skillEvidence,
         careerContext: enrichContextWithUser({}, req.dbUser, extra),
+        signal: disconnect.signal,
       });
+      if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
         endpoint: 'ats',
         model: analysis._meta?.model,
@@ -418,8 +477,12 @@ router.post(
         completionTokens: analysis._meta?.usage?.completionTokens || 0,
       });
       const { _meta, ...payload } = analysis;
-      res.json({ ok: true, ...payload, aiUsage });
+      res.json({ ok: true, report: payload, ...payload, aiUsage });
+    } catch (err) {
+      if (disconnect.signal.aborted && !res.headersSent) return;
+      throw err;
     } finally {
+      disconnect.cleanup();
       slot?.release();
     }
   })
@@ -435,12 +498,16 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(summarySchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota(),
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
+    const disconnect = attachDisconnectAbort(res);
     try {
       const extra = await loadBestEffortCareerContext(req.user.id, req.body.userProfile);
-      const result = await generateSummary(enrichContextWithUser(req.body.userProfile, req.dbUser, extra));
+      const result = await generateSummary(enrichContextWithUser(req.body.userProfile, req.dbUser, extra), {
+        signal: disconnect.signal,
+      });
+      if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
         endpoint: 'summary',
         model: result.model,
@@ -448,7 +515,11 @@ router.post(
         completionTokens: result.usage?.completionTokens || 0,
       });
       res.json({ ok: true, summary: result.content, rationale: result.rationale, aiUsage });
+    } catch (err) {
+      if (disconnect.signal.aborted && !res.headersSent) return;
+      throw err;
     } finally {
+      disconnect.cleanup();
       slot?.release();
     }
   })
@@ -470,16 +541,19 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(coverLetterGenSchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota(),
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
+    const disconnect = attachDisconnectAbort(res);
     try {
       const extra = await loadBestEffortCareerContext(req.user.id, req.body.resumeData);
       const result = await generateCoverLetter(req.body.resumeData, {
         ...req.body,
         skillEvidence: extra.skillEvidence,
         careerContext: enrichContextWithUser({}, req.dbUser, extra),
+        signal: disconnect.signal,
       });
+      if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
         endpoint: 'cover-letter',
         model: result._meta?.model,
@@ -488,7 +562,11 @@ router.post(
       });
       const { _meta, ...payload } = result;
       res.json({ ok: true, coverLetter: payload, aiUsage });
+    } catch (err) {
+      if (disconnect.signal.aborted && !res.headersSent) return;
+      throw err;
     } finally {
+      disconnect.cleanup();
       slot?.release();
     }
   })
@@ -615,12 +693,14 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(metricsSchema),
-  asyncHandler(enforceAiAccessAndQuota),
+  enforceAiAccessAndQuota(),
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
+    const disconnect = attachDisconnectAbort(res);
     try {
       const { role, industry = 'technology' } = req.body;
-      const result = await suggestMetrics(role, industry);
+      const result = await suggestMetrics(role, industry, { signal: disconnect.signal });
+      if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
         endpoint: 'metrics',
         model: result.model,
@@ -628,7 +708,11 @@ router.post(
         completionTokens: result.usage?.completionTokens || 0,
       });
       res.json({ ok: true, metrics: result.content, role, industry, aiUsage });
+    } catch (err) {
+      if (disconnect.signal.aborted && !res.headersSent) return;
+      throw err;
     } finally {
+      disconnect.cleanup();
       slot?.release();
     }
   })
@@ -652,7 +736,7 @@ router.post(
       const diagnostic = analyzeResumeDeterministic(data, jobDescription, {
         skillEvidence: extra.skillEvidence,
       });
-      return res.json({ ok: true, diagnostic, skillEvidence: extra.skillEvidence });
+      return res.json({ ok: true, report: diagnostic, diagnostic, skillEvidence: extra.skillEvidence });
     }
     const analysis = analyzeResumeSection(section, data);
     const suggestions = getSuggestions(section, data);

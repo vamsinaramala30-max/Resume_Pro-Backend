@@ -41,6 +41,7 @@ import {
 } from '../schemas/resume.schema.js';
 import {
   careerProfileSchema,
+  careerProfileInputSchema,
   careerProjectItemSchema,
   careerCertificationItemSchema,
   WORK_MODES,
@@ -490,18 +491,22 @@ export function createCareerRouter(deps = {}) {
 
   async function saveProfileForUser(userId, candidateProfile, activityTitle, metadata = {}) {
     let existing = null;
-    if (!candidateProfile?.onboardingCompletedAt || !candidateProfile?.firstResumeUnlockedAt) {
-      try {
-        existing = await repos.careerProfiles.findByUser(userId);
-      } catch {
-        existing = null;
-      }
+    try {
+      existing = await repos.careerProfiles.findByUser(userId);
+    } catch (err) {
+      if (isMissingPhase5SchemaError(err)) throwMigrationRequiredError();
+      existing = null;
     }
     const normalized = normalizeCareerProfile(
       {
         ...candidateProfile,
-        onboardingCompletedAt: candidateProfile?.onboardingCompletedAt ?? existing?.onboardingCompletedAt ?? null,
-        firstResumeUnlockedAt: candidateProfile?.firstResumeUnlockedAt ?? existing?.firstResumeUnlockedAt ?? null,
+        careerObjective: candidateProfile?.careerObjective ?? existing?.careerObjective ?? '',
+        primaryTargetRole: candidateProfile?.primaryTargetRole ?? existing?.primaryTargetRole ?? '',
+        educationLevel: candidateProfile?.educationLevel ?? existing?.educationLevel ?? '',
+        experienceLevel: candidateProfile?.experienceLevel ?? existing?.experienceLevel ?? '',
+        // Onboarding & resume-unlock timestamps are server-managed exclusively by assessments routes.
+        onboardingCompletedAt: existing?.onboardingCompletedAt ?? null,
+        firstResumeUnlockedAt: existing?.firstResumeUnlockedAt ?? null,
       },
       null
     );
@@ -583,8 +588,8 @@ export function createCareerRouter(deps = {}) {
     });
   });
 
-  router.post('/profile', validateBody(careerProfileSchema), handleSaveProfile);
-  router.put('/profile', validateBody(careerProfileSchema), handleSaveProfile);
+  router.post('/profile', validateBody(careerProfileInputSchema), handleSaveProfile);
+  router.put('/profile', validateBody(careerProfileInputSchema), handleSaveProfile);
 
   // Update career preferences independently without touching other sections
   router.patch(
@@ -862,7 +867,15 @@ export function createCareerRouter(deps = {}) {
       }
 
       try {
-        const saved = await repos.careerProfiles.upsert(req.user.id, preview.profile);
+        const safeProfile = normalizeCareerProfile(
+          {
+            ...preview.profile,
+            onboardingCompletedAt: existing?.onboardingCompletedAt ?? null,
+            firstResumeUnlockedAt: existing?.firstResumeUnlockedAt ?? null,
+          },
+          null
+        );
+        const saved = await repos.careerProfiles.upsert(req.user.id, safeProfile);
         await safeRecordActivity(repos.careerActivities, {
           userId: req.user.id,
           activityType: 'profile_seeded_from_resume',

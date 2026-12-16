@@ -1,20 +1,36 @@
 import { Resend } from "resend";
 
+export function isPlaceholderEmailKey(val) {
+  if (!val) return true;
+  const trimmed = String(val).trim();
+  if (!trimmed) return true;
+  return (
+    trimmed.startsWith("re_12345") ||
+    trimmed === "your_resend_api_key" ||
+    trimmed === "re_your_resend_api_key" ||
+    trimmed.includes("your_")
+  );
+}
+
+export function getResendConfig() {
+  const resendKey = process.env.RESEND_API_KEY ? String(process.env.RESEND_API_KEY).trim() : "";
+  const configured = !isPlaceholderEmailKey(resendKey);
+  return {
+    resendKey,
+    isConfigured: configured,
+    client: configured ? new Resend(resendKey) : null,
+  };
+}
+
 // Email provider using Resend (recommended) or Brevo
 export function isEmailConfigured() {
-  // Check for Resend API key (preferred)
-  if (process.env.RESEND_API_KEY) return true;
-  // Check for Brevo API key (alternative)
-  if (process.env.BREVO_API_KEY) return true;
+  if (!isPlaceholderEmailKey(process.env.RESEND_API_KEY)) return true;
+  if (!isPlaceholderEmailKey(process.env.BREVO_API_KEY)) return true;
   return false;
 }
 
 export function getEmailClient() {
-  if (process.env.RESEND_API_KEY) {
-    return new Resend(process.env.RESEND_API_KEY);
-  }
-  // Could add Brevo support here if needed
-  return null;
+  return getResendConfig().client;
 }
 
 // Get the default sender email

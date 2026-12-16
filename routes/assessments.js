@@ -254,7 +254,11 @@ export function createAssessmentsRouter(deps = {}) {
       cooldownMinutes: skill.retakeCooldownMinutes || 0,
     });
 
-    const storedResult = await repos.assessmentResults.findByAttemptAndUser(attempt.id, userId);
+    const isIdempotent = submitOutcome.statusCode === 'ALREADY_SUBMITTED';
+    const [storedResult, committedResponses] = await Promise.all([
+      repos.assessmentResults.findByAttemptAndUser(attempt.id, userId),
+      isIdempotent ? repos.assessmentResponses.listByAttempt(attempt.id, userId) : Promise.resolve(evaluatedResponses),
+    ]);
 
     if (submitOutcome.statusCode === 'SUBMITTED') {
       await safeRecordActivity(repos.careerActivities, {
@@ -274,13 +278,17 @@ export function createAssessmentsRouter(deps = {}) {
     }
 
     const topicLookup = new Map(resolvedTopics.map((t) => [t.slug, t]));
-    const finalResponsesMap = new Map(evaluatedResponses.map((r) => [r.questionId, r]));
+    const reviewResponses =
+      isIdempotent && Array.isArray(committedResponses) && committedResponses.length > 0
+        ? committedResponses
+        : evaluatedResponses;
+    const finalResponsesMap = new Map(reviewResponses.map((r) => [r.questionId, r]));
     const detailedReview = buildDetailedQuestionReview(orderedItems, finalResponsesMap, topicLookup);
 
     const { gate } = await loadUserGateContext(userId);
 
     return {
-      idempotent: submitOutcome.statusCode === 'ALREADY_SUBMITTED',
+      idempotent: isIdempotent,
       result: storedResult || { id: submitOutcome.resultId, attemptId: attempt.id, skillId: skill.id, ...result },
       skill,
       detailedReview,
@@ -538,13 +546,28 @@ export function createAssessmentsRouter(deps = {}) {
         throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Skill requirement not found', expose: true });
       }
 
-      if (target.attemptsCount > 0) {
+      if (target.status !== 'pending' || target.attemptsCount > 0) {
         throw new AppError({
           statusCode: 409,
           code: 'ASSESSMENT_HISTORY_LOCKED',
-          message: 'Skills with submitted assessment history cannot be deleted.',
+          message:
+            target.attemptsCount > 0
+              ? 'Skills with submitted assessment history cannot be deleted.'
+              : 'Skills with an active or completed assessment cannot be deleted.',
           expose: true,
         });
+      }
+
+      if (typeof repos.assessmentAttempts?.listByUser === 'function') {
+        const userAttempts = await repos.assessmentAttempts.listByUser(userId, { skillId, limit: 50 });
+        if (Array.isArray(userAttempts) && userAttempts.some((a) => a.skillId === skillId)) {
+          throw new AppError({
+            statusCode: 409,
+            code: 'ASSESSMENT_HISTORY_LOCKED',
+            message: 'Skills with started or submitted assessment attempts cannot be deleted.',
+            expose: true,
+          });
+        }
       }
 
       if (!gate.unlocked && requirements.length <= 1) {
@@ -928,15 +951,33 @@ export function createAssessmentsRouter(deps = {}) {
       }
 
       if (attempt.status === 'submitted') {
-        const existingResult = await repos.assessmentResults.findByAttemptAndUser(attempt.id, userId);
-        const skill = await repos.skillCatalog.findById(attempt.skillId);
-        const { gate } = await loadUserGateContext(userId);
+        const [existingResult, skill, topics, attemptQuestions, existingResponses, gateCtx] = await Promise.all([
+          repos.assessmentResults.findByAttemptAndUser(attempt.id, userId),
+          repos.skillCatalog.findById(attempt.skillId),
+          repos.skillTopics.listBySkill(attempt.skillId),
+          repos.assessmentAttemptQuestions.listByAttempt(attempt.id, userId),
+          repos.assessmentResponses.listByAttempt(attempt.id, userId),
+          loadUserGateContext(userId),
+        ]);
+        const questionRows = await repos.assessmentQuestions.findByIds(
+          attemptQuestions.map((aq) => aq.questionId)
+        );
+        const questionById = new Map(questionRows.map((q) => [q.id, q]));
+        const orderedItems = attemptQuestions
+          .map((aq) => ({ attemptQuestion: aq, question: questionById.get(aq.questionId) }))
+          .filter((item) => Boolean(item.question));
+        const resolvedTopics = topics.length ? topics : skill?.topics || [];
+        const topicLookup = new Map(resolvedTopics.map((t) => [t.slug, t]));
+        const responsesMap = new Map(existingResponses.map((r) => [r.questionId, r]));
+        const detailedReview = buildDetailedQuestionReview(orderedItems, responsesMap, topicLookup);
+
         return res.json({
           ok: true,
           idempotent: true,
           result: existingResult,
           skill,
-          gate,
+          detailedReview,
+          gate: gateCtx.gate,
         });
       }
 

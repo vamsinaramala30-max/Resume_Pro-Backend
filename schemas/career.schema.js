@@ -176,6 +176,18 @@ export const careerProfileSchema = z.object({
   languages: z.array(languageItemSchema).max(20).default([]),
 });
 
+export const careerProfileInputSchema = careerProfileSchema
+  .omit({
+    onboardingCompletedAt: true,
+    firstResumeUnlockedAt: true,
+  })
+  .extend({
+    careerObjective: z.string().trim().max(2000).optional(),
+    primaryTargetRole: z.string().trim().max(150).optional(),
+    educationLevel: z.string().trim().max(100).optional(),
+    experienceLevel: z.string().trim().max(100).optional(),
+  });
+
 export function extractLegacyProfileDefaults(user = null) {
   if (!user || typeof user !== 'object') {
     return { headline: '', summary: '', phone: '', location: '', hasLegacyData: false };

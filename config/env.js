@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { isEmailConfigured } from './email.js';
 
 // Load .env.local first (overrides .env in local development)
 dotenv.config({ path: '.env.local' });
@@ -46,9 +47,9 @@ function getConfiguredServices() {
       keys: ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'].filter((k) => !hasEnv(k)),
     },
     email: {
-      configured: hasEnv('RESEND_API_KEY'),
+      configured: isEmailConfigured(),
       name: 'Email',
-      providers: hasEnv('RESEND_API_KEY') ? ['Resend'] : [],
+      providers: isEmailConfigured() ? ['Resend'] : [],
     },
     razorpay: {
       configured: hasEnv('RAZORPAY_KEY_ID') && hasEnv('RAZORPAY_KEY_SECRET'),

@@ -209,17 +209,30 @@ router.post(
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await usersRepo.create({
-      name,
-      email,
-      password: passwordHash,
-      provider: 'email',
-      isVerified: true,
-      emailVerified: true,
-      role: 'user',
-      plan: 'FREE',
-      subscriptionStatus: 'inactive',
-    });
+    let user;
+    try {
+      user = await usersRepo.create({
+        name,
+        email,
+        password: passwordHash,
+        provider: 'email',
+        isVerified: true,
+        emailVerified: true,
+        role: 'user',
+        plan: 'FREE',
+        subscriptionStatus: 'inactive',
+      });
+    } catch (err) {
+      if (err?.code === '23505') {
+        throw new AppError({
+          statusCode: 400,
+          code: 'USER_EXISTS',
+          message: 'An account with this email already exists',
+          expose: true,
+        });
+      }
+      throw err;
+    }
 
     logEvent({ level: 'info', message: 'New user registered', extra: { userId: user.id } });
     const session = await issueSessionForUser(res, user, rememberMe, usersRepo);
@@ -370,13 +383,20 @@ router.post(
       });
     } else {
       assertAccountActive(user);
-      user = await usersRepo.update(user.id, {
+      const updates = {
         googleId: user.googleId || googleId,
         avatar: user.avatar || avatar,
         name: user.name || name,
         emailVerified: true,
         isVerified: true,
-      });
+      };
+      // Prevent pre-hijacking: if an account was created unverified with a password and now
+      // the true owner authenticates via Google for the first time, revoke prior credentials.
+      if (!user.emailVerified && !user.googleId && user.password) {
+        updates.password = null;
+        updates.refreshTokenHash = null;
+      }
+      user = await usersRepo.update(user.id, updates);
     }
 
     clearAccountLockout(email);

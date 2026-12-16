@@ -34,7 +34,7 @@ export function getCorsAllowedOrigins() {
 
   const configured = raw
     .split(',')
-    .map((s) => s.trim().replace(/\/$/, ''))
+    .map((s) => s.trim().replace(/\/$/, '').toLowerCase())
     .filter(Boolean);
 
   if (!isProd) {
@@ -48,7 +48,7 @@ export function isOriginAllowed(origin) {
   if (!origin) return true;
   if (!isProductionEnv()) return true;
 
-  const normalized = origin.replace(/\/$/, '');
+  const normalized = String(origin).trim().replace(/\/$/, '').toLowerCase();
   const allowed = getCorsAllowedOrigins();
   if (allowed.includes(normalized)) return true;
 

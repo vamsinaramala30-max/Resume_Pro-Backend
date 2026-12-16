@@ -1,26 +1,11 @@
-import { Resend } from "resend";
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import crypto from "crypto";
+import { getResendConfig, getSenderEmail } from "../config/email.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// Initialize Resend client dynamically so env changes/import order never cause stale state
-function getResendConfig() {
-  const resendKey = process.env.RESEND_API_KEY;
-  const isPlaceholder =
-    !resendKey ||
-    resendKey.startsWith("re_12345") ||
-    resendKey === "your_resend_api_key" ||
-    resendKey === "re_your_resend_api_key";
-  return {
-    resendKey,
-    isConfigured: !isPlaceholder,
-    client: !isPlaceholder ? new Resend(resendKey) : null,
-  };
-}
 
 // Log email configuration status on startup
 const startupConfig = getResendConfig();
@@ -33,12 +18,8 @@ if (!startupConfig.isConfigured) {
   const maskedKey = startupConfig.resendKey.substring(0, 8) + "..." + startupConfig.resendKey.substring(startupConfig.resendKey.length - 4);
   console.log("[email] RESEND_API_KEY:", maskedKey);
 }
-console.log("[email] EMAIL_FROM:", process.env.EMAIL_FROM || "onboarding@resend.dev");
+console.log("[email] EMAIL_FROM:", getSenderEmail());
 console.log("[email] ===========================================");
-
-function getSenderEmail() {
-  return process.env.EMAIL_FROM || "onboarding@resend.dev";
-}
 
 async function renderTemplate(templateFile, vars) {
 

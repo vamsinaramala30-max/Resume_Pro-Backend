@@ -25,7 +25,10 @@ router.post(
     const existing = await subscribers.findOne({ email: email.toLowerCase() });
     if (existing) {
       if (existing.status === "active") {
-        return res.status(409).json({ ok: false, error: "Email already subscribed" });
+        return res.status(409).json({
+          ok: false,
+          error: { code: "ALREADY_SUBSCRIBED", message: "Email already subscribed" },
+        });
       }
       // Reactivate unsubscribed/bounced
       await subscribers.update(email, { status: "active", name: name || "" });

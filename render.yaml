@@ -30,6 +30,8 @@ services:
         sync: false
       - key: SUPABASE_AVATAR_BUCKET
         value: avatars
+      - key: SUPABASE_DOCUMENTS_BUCKET
+        value: career-documents
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET
@@ -42,12 +44,20 @@ services:
         value: "99900"
       - key: PRO_YEARLY_PRICE_PAISE
         value: "799900"
+      - key: MAX_FREE_RESUMES
+        value: "3"
+      - key: FREE_AI_DAILY_LIMIT
+        value: "10"
+      - key: PRO_AI_DAILY_LIMIT
+        value: "150"
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      - key: OPENAI_CHAT_MODEL
+        value: gpt-4o-mini
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: ADMIN_EMAIL

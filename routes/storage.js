@@ -3,6 +3,7 @@ import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import authMiddleware from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
+import { uploadLimiter } from '../middleware/rateLimiters.js';
 import AppError from '../shared/errors/AppError.js';
 import supabaseAdmin, { getAvatarBucket } from '../config/supabase.js';
 
@@ -47,6 +48,7 @@ function detectImageType(buffer) {
 router.post(
   '/avatar',
   authMiddleware,
+  uploadLimiter,
   upload.single('file'),
   asyncHandler(async (req, res) => {
     if (!supabaseAdmin) {

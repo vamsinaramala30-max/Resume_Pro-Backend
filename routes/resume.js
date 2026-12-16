@@ -159,16 +159,34 @@ router.get(
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 25));
     const search = String(req.query.search || '').trim().toLowerCase();
 
-    let list = await resumesRepo.find({ userId: req.user.id }, { page, limit });
-    list = list.map(mapNormalizedResume);
-
     if (search) {
-      list = list.filter((r) =>
-        (r.title || '').toLowerCase().includes(search) ||
-        (r.payload?.basics?.fullName || '').toLowerCase().includes(search)
-      );
+      // Search across all owned resumes before paginating so matches beyond page 1 are not missed.
+      const matched = [];
+      for (let batchPage = 1; batchPage <= 10; batchPage += 1) {
+        const batch = await resumesRepo.find({ userId: req.user.id }, { page: batchPage, limit: 100 });
+        if (!Array.isArray(batch) || batch.length === 0) break;
+        const normalizedBatch = batch.map(mapNormalizedResume);
+        for (const r of normalizedBatch) {
+          if (
+            (r.title || '').toLowerCase().includes(search) ||
+            (r.payload?.basics?.fullName || '').toLowerCase().includes(search)
+          ) {
+            matched.push(r);
+          }
+        }
+        if (batch.length < 100) break;
+      }
+
+      const start = (page - 1) * limit;
+      return res.json({
+        ok: true,
+        resumes: matched.slice(start, start + limit),
+        pagination: { page, limit, total: matched.length },
+      });
     }
 
+    let list = await resumesRepo.find({ userId: req.user.id }, { page, limit });
+    list = list.map(mapNormalizedResume);
     const total = await resumesRepo.countByUserId(req.user.id);
 
     res.json({
@@ -489,6 +507,10 @@ router.get(
   isPremiumMw,
   validateParams(idParamSchema),
   asyncHandler(async (req, res) => {
+    const existing = await resumesRepo.findOne({ id: req.params.id, userId: req.user.id });
+    if (!existing) {
+      throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
+    }
     const versions = await versionsRepo.listByResume(req.params.id, req.user.id);
     res.json({ ok: true, versions });
   })

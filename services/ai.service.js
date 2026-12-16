@@ -5,6 +5,7 @@ import AppError from '../shared/errors/AppError.js';
 import { normalizeResumePayload } from '../schemas/resume.schema.js';
 import { getSystemPrompt, summarizeResumeContextForPrompt } from './prompt.service.js';
 import { analyzeResumeDeterministic } from './atsAnalyzer.service.js';
+import { buildCanonicalAtsReport } from './atsContract.js';
 
 let openai = null;
 
@@ -17,16 +18,155 @@ export function getConfiguredModel() {
   return (process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini').trim();
 }
 
-function getClient() {
+export function getClient() {
   if (!isAIConfigured()) return null;
   if (!openai) {
-    openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY.trim() });
+    // Disable OpenAI SDK's built-in retries so chatWithUsage/streamChat control
+    // retry budgets and Retry-After handling without nested retry amplification.
+    openai = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY.trim(),
+      maxRetries: 0,
+    });
   }
   return openai;
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function getHeader(headers, name) {
+  if (!headers) return null;
+  const target = String(name || '').toLowerCase();
+  if (typeof headers.get === 'function') {
+    return headers.get(target) ?? headers.get(name) ?? null;
+  }
+  if (typeof headers === 'object') {
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === target) {
+        return Array.isArray(v) ? v[0] : v;
+      }
+    }
+  }
+  return null;
+}
+
+export function parseDurationHeaderToMs(rawValue) {
+  if (rawValue === null || rawValue === undefined) return null;
+  const str = String(rawValue).trim();
+  if (!str) return null;
+
+  if (/^\d+(\.\d+)?$/.test(str)) {
+    const secs = Number(str);
+    return Number.isFinite(secs) && secs >= 0 ? Math.ceil(secs * 1000) : null;
+  }
+
+  let totalMs = 0;
+  let matched = false;
+  const tokenRegex = /(\d+(?:\.\d+)?)\s*(ms|s|m|h)/gi;
+  let m;
+  while ((m = tokenRegex.exec(str)) !== null) {
+    matched = true;
+    const val = Number(m[1]);
+    const unit = m[2].toLowerCase();
+    if (!Number.isFinite(val)) continue;
+    if (unit === 'ms') totalMs += val;
+    else if (unit === 's') totalMs += val * 1000;
+    else if (unit === 'm') totalMs += val * 60_000;
+    else if (unit === 'h') totalMs += val * 3_600_000;
+  }
+  return matched ? Math.ceil(totalMs) : null;
+}
+
+export function parseRetryAfterMs(err) {
+  const headers = err?.headers || err?.response?.headers;
+  if (!headers) return null;
+
+  const retryAfterMsRaw = getHeader(headers, 'retry-after-ms');
+  if (retryAfterMsRaw !== null) {
+    const ms = Number(retryAfterMsRaw);
+    if (Number.isFinite(ms) && ms >= 0) return Math.ceil(ms);
+  }
+
+  const retryAfterRaw = getHeader(headers, 'retry-after');
+  if (retryAfterRaw !== null) {
+    const secs = Number(retryAfterRaw);
+    if (Number.isFinite(secs) && secs >= 0) {
+      return Math.ceil(secs * 1000);
+    }
+    const targetTime = Date.parse(String(retryAfterRaw));
+    if (Number.isFinite(targetTime)) {
+      return Math.max(0, targetTime - Date.now());
+    }
+  }
+
+  const resetReq = parseDurationHeaderToMs(getHeader(headers, 'x-ratelimit-reset-requests'));
+  const resetTok = parseDurationHeaderToMs(getHeader(headers, 'x-ratelimit-reset-tokens'));
+  const candidates = [resetReq, resetTok].filter((v) => Number.isFinite(v) && v >= 0);
+  if (candidates.length > 0) {
+    return Math.max(...candidates);
+  }
+  return null;
+}
+
+export function isProviderQuotaExhaustedError(err) {
+  if (!err || typeof err !== 'object') return false;
+  const code = String(err?.code || err?.error?.code || '').toLowerCase();
+  const type = String(err?.type || err?.error?.type || '').toLowerCase();
+  const msg = String(err?.message || err?.error?.message || '').toLowerCase();
+
+  const quotaCodes = new Set([
+    'insufficient_quota',
+    'billing_hard_limit_reached',
+    'quota_exceeded',
+    'billing_not_active',
+  ]);
+  if (quotaCodes.has(code) || quotaCodes.has(type)) return true;
+
+  return (
+    msg.includes('insufficient_quota') ||
+    msg.includes('exceeded your current quota') ||
+    msg.includes('billing hard limit') ||
+    msg.includes('check your plan and billing') ||
+    msg.includes('credit balance is too low')
+  );
+}
+
+export function isRetryableProviderError(err, aborted = false) {
+  if (aborted || !err || err instanceof AppError) return false;
+  if (err?.name === 'AbortError' || err?.name === 'APIUserAbortError') return false;
+  if (isProviderQuotaExhaustedError(err)) return false;
+
+  const shouldRetryHeader = String(getHeader(err?.headers || err?.response?.headers, 'x-should-retry') || '').toLowerCase();
+  if (shouldRetryHeader === 'false') return false;
+
+  const status = Number(err?.status || err?.statusCode);
+  if ([400, 401, 403, 404, 422].includes(status)) return false;
+  if (status === 429 || [408, 500, 502, 503, 504].includes(status)) return true;
+
+  const msg = String(err?.message || '').toLowerCase();
+  if (msg.includes('rate_limit')) return true;
+
+  const netCode = String(err?.code || err?.cause?.code || '').toUpperCase();
+  return ['ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'].includes(netCode);
+}
+
+function sleepWithSignal(ms, signal) {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) {
+    const abortErr = new Error('Aborted');
+    abortErr.name = 'AbortError';
+    return Promise.reject(abortErr);
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      reject(abortErr);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
 }
 
 function getModelCandidates() {
@@ -59,12 +199,38 @@ export function mapProviderError(err, aborted = false) {
     });
   }
 
+  if (isProviderQuotaExhaustedError(err)) {
+    return new AppError({
+      statusCode: 503,
+      code: 'AI_PROVIDER_QUOTA_EXHAUSTED',
+      message: 'The upstream AI service quota is currently exhausted. Please try again later or contact support. No AI quota was deducted.',
+      expose: true,
+      details: {
+        source: 'ai_provider_quota',
+        retryable: false,
+      },
+    });
+  }
+
   if (status === 429 || msg.includes('rate_limit') || msg.includes('quota')) {
+    const retryAfterMs = parseRetryAfterMs(err);
+    const retryAfterSeconds =
+      retryAfterMs !== null && retryAfterMs > 0
+        ? Math.min(300, Math.max(1, Math.ceil(retryAfterMs / 1000)))
+        : undefined;
     return new AppError({
       statusCode: 429,
       code: 'AI_PROVIDER_RATE_LIMITED',
-      message: 'AI provider is currently rate-limited. Please wait a moment and retry.',
+      message: retryAfterSeconds
+        ? `AI provider rate limit reached. Please wait ${retryAfterSeconds}s and retry. No AI quota was deducted.`
+        : 'AI provider is currently rate-limited. Please wait a moment and retry.',
       expose: true,
+      retryAfterSeconds,
+      details: {
+        source: 'ai_provider_rate_limit',
+        retryable: true,
+        ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
+      },
     });
   }
 
@@ -116,10 +282,67 @@ export function parseValidatedJson(rawContent, schema) {
   return result.data;
 }
 
+function getRetryPolicy() {
+  const rawRetries = Number(process.env.OPENAI_RATE_LIMIT_RETRIES ?? 2);
+  const maxRetries = Number.isFinite(rawRetries) ? Math.min(3, Math.max(0, Math.floor(rawRetries))) : 2;
+  const rawBaseDelay = Number(process.env.OPENAI_RATE_LIMIT_BASE_DELAY_MS ?? 750);
+  const baseDelayMs = Number.isFinite(rawBaseDelay) ? Math.max(50, rawBaseDelay) : 750;
+  const rawMaxWait = Number(process.env.OPENAI_MAX_RETRY_WAIT_MS ?? 5000);
+  const maxRetryWaitMs = Number.isFinite(rawMaxWait) ? Math.max(250, rawMaxWait) : 5000;
+  const rawTimeout = Number(process.env.OPENAI_REQUEST_TIMEOUT_MS || 30000);
+  const timeoutMs = Number.isFinite(rawTimeout) ? Math.max(1000, rawTimeout) : 30000;
+  return { maxRetries, baseDelayMs, maxRetryWaitMs, timeoutMs };
+}
+
+function linkAttemptController(externalSignal, timeoutMs) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const cleanup = () => {
+    clearTimeout(timeout);
+    externalSignal?.removeEventListener?.('abort', onExternalAbort);
+  };
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup,
+  };
+}
+
+function computeRetryWaitMs(err, attempt, { baseDelayMs, maxRetryWaitMs }) {
+  const providerRetryMs = parseRetryAfterMs(err);
+  if (providerRetryMs !== null && providerRetryMs > maxRetryWaitMs) {
+    // Do not sleep longer than the request retry budget when upstream demands a long cooldown.
+    return { shouldWait: false, waitMs: providerRetryMs };
+  }
+  const expBackoff = Math.min(
+    maxRetryWaitMs,
+    baseDelayMs * 2 ** attempt + Math.floor(Math.random() * 150)
+  );
+  const waitMs =
+    providerRetryMs !== null && providerRetryMs > 0
+      ? Math.min(maxRetryWaitMs, Math.max(providerRetryMs, expBackoff))
+      : expBackoff;
+  return { shouldWait: true, waitMs };
+}
+
 export async function chatWithUsage(
   messages,
   resumeContext = {},
-  { jsonMode = false, maxTokens = 1000, temperature = 0.5, clientOverride = null } = {}
+  { jsonMode = false, maxTokens = 1000, temperature = 0.5, clientOverride = null, signal = null } = {}
 ) {
   const client = clientOverride || getClient();
   if (!client) {
@@ -131,17 +354,17 @@ export async function chatWithUsage(
     });
   }
 
+  if (signal?.aborted) {
+    throw mapProviderError(new Error('Aborted'), true);
+  }
+
   const systemPrompt = getSystemPrompt(resumeContext);
   const chatMessages = [{ role: 'system', content: systemPrompt }, ...messages];
-
-  const maxRetries = Number(process.env.OPENAI_RATE_LIMIT_RETRIES ?? 2);
-  const baseDelayMs = Number(process.env.OPENAI_RATE_LIMIT_BASE_DELAY_MS ?? 750);
+  const policy = getRetryPolicy();
 
   let lastErr;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const controller = new AbortController();
-    const timeoutMs = Number(process.env.OPENAI_REQUEST_TIMEOUT_MS || 30000);
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  for (let attempt = 0; attempt <= policy.maxRetries; attempt++) {
+    const attemptAbort = linkAttemptController(signal, policy.timeoutMs);
 
     try {
       let response;
@@ -151,14 +374,16 @@ export async function chatWithUsage(
       for (const model of getModelCandidates()) {
         usedModel = model;
         try {
-          response = await client.chat.completions.create({
-            model,
-            messages: chatMessages,
-            temperature,
-            max_tokens: maxTokens,
-            ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
-            signal: controller.signal,
-          });
+          response = await client.chat.completions.create(
+            {
+              model,
+              messages: chatMessages,
+              temperature,
+              max_tokens: maxTokens,
+              ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+            },
+            { signal: attemptAbort.signal }
+          );
           break;
         } catch (modelErr) {
           lastModelErr = modelErr;
@@ -172,7 +397,7 @@ export async function chatWithUsage(
         }
       }
 
-      clearTimeout(timeout);
+      attemptAbort.cleanup();
 
       if (!response) {
         throw lastModelErr || new Error('No AI response received');
@@ -197,17 +422,28 @@ export async function chatWithUsage(
         },
       };
     } catch (err) {
-      clearTimeout(timeout);
+      attemptAbort.cleanup();
       lastErr = err;
 
-      if (err?.name === 'AbortError' || err?.name === 'APIUserAbortError' || controller.signal.aborted) {
+      if (
+        signal?.aborted ||
+        attemptAbort.didTimeout() ||
+        err?.name === 'AbortError' ||
+        err?.name === 'APIUserAbortError'
+      ) {
         throw mapProviderError(err, true);
       }
 
-      const isRateLimit = err?.message?.toLowerCase?.().includes('rate_limit') || err?.status === 429;
-      if (isRateLimit && attempt < maxRetries) {
-        const waitMs = baseDelayMs * 2 ** attempt + Math.floor(Math.random() * 150);
-        await sleep(waitMs);
+      if (isRetryableProviderError(err) && attempt < policy.maxRetries) {
+        const { shouldWait, waitMs } = computeRetryWaitMs(err, attempt, policy);
+        if (!shouldWait) {
+          throw mapProviderError(err, false);
+        }
+        try {
+          await sleepWithSignal(waitMs, signal);
+        } catch (abortErr) {
+          throw mapProviderError(abortErr, true);
+        }
         continue;
       }
 
@@ -218,8 +454,8 @@ export async function chatWithUsage(
   throw mapProviderError(lastErr, false);
 }
 
-export async function chat(messages, resumeContext = {}) {
-  const result = await chatWithUsage(messages, resumeContext);
+export async function chat(messages, resumeContext = {}, options = {}) {
+  const result = await chatWithUsage(messages, resumeContext, options);
   return result.content;
 }
 
@@ -234,29 +470,50 @@ export async function* streamChat(messages, resumeContext = {}, { signal, client
     });
   }
 
+  if (signal?.aborted) return;
+
   const systemPrompt = getSystemPrompt(resumeContext);
   const chatMessages = [{ role: 'system', content: systemPrompt }, ...messages];
   const model = getModelCandidates()[0];
+  const policy = getRetryPolicy();
 
-  try {
-    const stream = await client.chat.completions.create({
-      model,
-      messages: chatMessages,
-      temperature: 0.6,
-      max_tokens: 1000,
-      stream: true,
-      signal,
-    });
+  for (let attempt = 0; attempt <= policy.maxRetries; attempt++) {
+    let emittedAnyChunk = false;
+    try {
+      const stream = await client.chat.completions.create(
+        {
+          model,
+          messages: chatMessages,
+          temperature: 0.6,
+          max_tokens: 1000,
+          stream: true,
+        },
+        { signal }
+      );
 
-    for await (const chunk of stream) {
-      const content = chunk.choices?.[0]?.delta?.content;
-      if (content) {
-        yield content;
+      for await (const chunk of stream) {
+        const content = chunk.choices?.[0]?.delta?.content;
+        if (content) {
+          emittedAnyChunk = true;
+          yield content;
+        }
       }
+      return;
+    } catch (err) {
+      if (signal?.aborted) return;
+      if (!emittedAnyChunk && isRetryableProviderError(err) && attempt < policy.maxRetries) {
+        const { shouldWait, waitMs } = computeRetryWaitMs(err, attempt, policy);
+        if (shouldWait) {
+          try {
+            await sleepWithSignal(waitMs, signal);
+          } catch {
+            return;
+          }
+          continue;
+        }
+      }
+      throw mapProviderError(err, err?.name === 'AbortError');
     }
-  } catch (err) {
-    if (signal?.aborted) return;
-    throw mapProviderError(err, err?.name === 'AbortError');
   }
 }
 
@@ -363,7 +620,7 @@ const coverLetterOutputSchema = z.object({
 
 // ---------- Phase 4 Service Methods ----------
 
-export async function generateSummary(userProfile, { chatRunner = chatWithUsage } = {}) {
+export async function generateSummary(userProfile, { chatRunner = chatWithUsage, signal = null } = {}) {
   const safeContext = summarizeResumeContextForPrompt(userProfile);
   const tone = String(userProfile?.tone || 'executive').slice(0, 40);
   const targetRole = String(
@@ -389,6 +646,7 @@ Return ONLY a valid JSON object with keys:
     jsonMode: true,
     maxTokens: 600,
     temperature: 0.45,
+    signal,
   });
 
   const parsed = parseValidatedJson(result.content, summaryOutputSchema);
@@ -404,7 +662,7 @@ export async function improveContent(
   content,
   section = 'other',
   context = {},
-  { mode = 'rewrite', chatRunner = chatWithUsage } = {}
+  { mode = 'rewrite', chatRunner = chatWithUsage, signal = null } = {}
 ) {
   const sectionGuides = {
     summary: 'Rewrite this into a compelling 2-4 sentence professional summary without first-person pronouns.',
@@ -445,6 +703,7 @@ Return ONLY a valid JSON object with keys:
     jsonMode: true,
     maxTokens: 900,
     temperature: mode === 'grammar' ? 0.25 : 0.45,
+    signal,
   });
 
   const parsed = parseValidatedJson(result.content, improveOutputSchema);
@@ -459,7 +718,7 @@ Return ONLY a valid JSON object with keys:
 
 export async function suggestSkills(
   resumeData,
-  { targetRole = '', jobDescription = '', skillEvidence = null, careerContext = null, chatRunner = chatWithUsage } = {}
+  { targetRole = '', jobDescription = '', skillEvidence = null, careerContext = null, chatRunner = chatWithUsage, signal = null } = {}
 ) {
   const normalized = normalizeResumePayload(resumeData);
   const existingSkills = normalized.skills.flatMap((g) => g.items || []).filter(Boolean);
@@ -497,6 +756,7 @@ Return ONLY a valid JSON object with keys:
     jsonMode: true,
     maxTokens: 850,
     temperature: 0.4,
+    signal,
   });
 
   const parsed = parseValidatedJson(result.content, skillsOutputSchema);
@@ -510,7 +770,7 @@ Return ONLY a valid JSON object with keys:
 export async function analyzeATS(
   resumeData,
   jobDescription = '',
-  { skillEvidence = null, careerContext = null, chatRunner = chatWithUsage } = {}
+  { skillEvidence = null, careerContext = null, chatRunner = chatWithUsage, signal = null } = {}
 ) {
   const normalized = normalizeResumePayload(resumeData);
   const baseline = analyzeResumeDeterministic(normalized, jobDescription, { skillEvidence });
@@ -549,6 +809,7 @@ Return ONLY a valid JSON object with keys:
     jsonMode: true,
     maxTokens: 1100,
     temperature: 0.3,
+    signal,
   });
 
   const aiParsed = parseValidatedJson(result.content, atsAiOutputSchema);
@@ -580,29 +841,36 @@ Return ONLY a valid JSON object with keys:
   const blendedAts = Math.round(baseline.atsScore * 0.4 + aiParsed.atsScore * 0.6);
   const blendedReadability = Math.round(baseline.readabilityScore * 0.4 + aiParsed.readabilityScore * 0.6);
 
+  const canonical = buildCanonicalAtsReport(
+    {
+      atsScore: Math.min(100, Math.max(0, blendedAts)),
+      readabilityScore: Math.min(100, Math.max(0, blendedReadability)),
+      structureScore: baseline.structureScore,
+      sectionCompletenessScore: baseline.sectionCompletenessScore,
+      formattingScore: baseline.formattingScore,
+      keywordRelevanceScore: baseline.keywordRelevanceScore,
+      keywordMatchScore: baseline.keywordMatchScore,
+      breakdown: baseline.breakdown,
+      criteriaBreakdown: baseline.criteriaBreakdown,
+      readabilityMetrics: baseline.readabilityMetrics,
+      matchedKeywords: mergedMatched,
+      missingKeywords: mergedMissing,
+      assessedNotOnResumeMatches: baseline.assessedNotOnResumeMatches,
+      relevantProjects: baseline.relevantProjects,
+      relevantExperience: baseline.relevantExperience,
+      keywordCoverage: baseline.keywordCoverage,
+      missingInformation: baseline.missingInformation,
+      formattingIssues: mergedFormatting.slice(0, 10),
+      sectionIssues: baseline.sectionIssues,
+      suggestions: mergedSuggestions.slice(0, 8),
+      scoreExplanation: aiParsed.scoreExplanation || baseline.scoreExplanation,
+      disclaimer: baseline.disclaimer,
+    },
+    { source: 'ai' }
+  );
+
   return {
-    atsScore: Math.min(100, Math.max(0, blendedAts)),
-    readabilityScore: Math.min(100, Math.max(0, blendedReadability)),
-    structureScore: baseline.structureScore,
-    sectionCompletenessScore: baseline.sectionCompletenessScore,
-    formattingScore: baseline.formattingScore,
-    keywordRelevanceScore: baseline.keywordRelevanceScore,
-    keywordMatchScore: baseline.keywordMatchScore,
-    breakdown: baseline.breakdown,
-    criteriaBreakdown: baseline.criteriaBreakdown,
-    readabilityMetrics: baseline.readabilityMetrics,
-    matchedKeywords: mergedMatched,
-    missingKeywords: mergedMissing,
-    assessedNotOnResumeMatches: baseline.assessedNotOnResumeMatches,
-    relevantProjects: baseline.relevantProjects,
-    relevantExperience: baseline.relevantExperience,
-    keywordCoverage: baseline.keywordCoverage,
-    missingInformation: baseline.missingInformation,
-    formattingIssues: mergedFormatting.slice(0, 10),
-    sectionIssues: baseline.sectionIssues,
-    suggestions: mergedSuggestions.slice(0, 8),
-    scoreExplanation: aiParsed.scoreExplanation || baseline.scoreExplanation,
-    disclaimer: baseline.disclaimer,
+    ...canonical,
     _meta: { model: result.model, usage: result.usage },
   };
 }
@@ -610,7 +878,7 @@ Return ONLY a valid JSON object with keys:
 export async function tailorResumeToJob(
   resumeData,
   jobDescription,
-  { targetRole = '', skillEvidence = null, careerContext = null, chatRunner = chatWithUsage } = {}
+  { targetRole = '', skillEvidence = null, careerContext = null, chatRunner = chatWithUsage, signal = null } = {}
 ) {
   const normalized = normalizeResumePayload(resumeData);
   const baseline = analyzeResumeDeterministic(normalized, jobDescription, { skillEvidence, targetRole });
@@ -670,6 +938,7 @@ Return ONLY a valid JSON object with keys:
     jsonMode: true,
     maxTokens: 1400,
     temperature: 0.35,
+    signal,
   });
 
   const parsed = parseValidatedJson(result.content, tailoringOutputSchema);
@@ -705,6 +974,7 @@ export async function generateCoverLetter(
     skillEvidence = null,
     careerContext = null,
     chatRunner = chatWithUsage,
+    signal = null,
   } = {}
 ) {
   const normalized = normalizeResumePayload(resumeData);
@@ -745,6 +1015,7 @@ Return ONLY a valid JSON object with keys:
     jsonMode: true,
     maxTokens: 1100,
     temperature: 0.5,
+    signal,
   });
 
   const parsed = parseValidatedJson(result.content, coverLetterOutputSchema);
@@ -754,14 +1025,18 @@ Return ONLY a valid JSON object with keys:
   };
 }
 
-export async function suggestMetrics(role, industry) {
+export async function suggestMetrics(role, industry, { signal = null } = {}) {
   const prompt = `Suggest 5 concise, quantifiable resume bullet templates for a ${role} in ${industry}. Use [X%] / [$Y] / [N] placeholders so the candidate can fill in their real verified metrics.`;
-  return chatWithUsage([{ role: 'user', content: prompt }], { role, industry });
+  return chatWithUsage([{ role: 'user', content: prompt }], { role, industry }, { signal });
 }
 
 export default {
   isAIConfigured,
   getConfiguredModel,
+  parseDurationHeaderToMs,
+  parseRetryAfterMs,
+  isProviderQuotaExhaustedError,
+  isRetryableProviderError,
   mapProviderError,
   parseValidatedJson,
   chat,

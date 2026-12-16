@@ -1,5 +1,6 @@
 import { normalizeResumePayload } from '../schemas/resume.schema.js';
 import { cleanSkillText, textMentionsSkill } from './skillEvidence.service.js';
+import { buildCanonicalAtsReport } from './atsContract.js';
 
 const STOP_WORDS = new Set([
   'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'being', 'by', 'can', 'could',
@@ -599,46 +600,49 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
   const disclaimer =
     'Scores and matching feedback are calculated transparently from your resume content and extracted keywords. They do not guarantee interviews, employment, or passage through third-party ATS systems.';
 
-  return {
-    atsScore: overallScore,
-    structureScore,
-    sectionCompletenessScore,
-    formattingScore,
-    readabilityScore,
-    keywordRelevanceScore,
-    keywordMatchScore,
-    scoreExplanation,
-    matchedKeywords,
-    missingKeywords,
-    assessedNotOnResumeMatches,
-    relevantProjects,
-    relevantExperience,
-    keywordCoverage,
-    missingInformation,
-    formattingIssues,
-    sectionIssues,
-    suggestions: improvementSteps,
-    criteriaBreakdown,
-    readabilityMetrics: {
-      totalWords,
-      totalBulletsCount,
-      avgBulletWords,
-      actionVerbBulletsCount,
-      quantifiedBulletsCount,
-      quantifiedRatioPercent,
-      backedSkillsCount,
-      totalListedSkills: totalSkills,
+  return buildCanonicalAtsReport(
+    {
+      atsScore: overallScore,
+      structureScore,
+      sectionCompletenessScore,
+      formattingScore,
+      readabilityScore,
+      keywordRelevanceScore,
+      keywordMatchScore,
+      scoreExplanation,
+      matchedKeywords,
+      missingKeywords,
+      assessedNotOnResumeMatches,
+      relevantProjects,
+      relevantExperience,
+      keywordCoverage,
+      missingInformation,
+      formattingIssues,
+      sectionIssues,
+      suggestions: improvementSteps,
+      criteriaBreakdown,
+      readabilityMetrics: {
+        totalWords,
+        totalBulletsCount,
+        avgBulletWords,
+        actionVerbBulletsCount,
+        quantifiedBulletsCount,
+        quantifiedRatioPercent,
+        backedSkillsCount,
+        totalListedSkills: totalSkills,
+      },
+      breakdown: {
+        contact: { score: contactPts, max: 15 },
+        summary: { score: summaryPts, max: 15 },
+        experience: { score: expPts, max: 30 },
+        projects: { score: projPts, max: 15 },
+        education: { score: eduPts, max: 10 },
+        skills: { score: skillsPts, max: 15 },
+      },
+      disclaimer,
     },
-    breakdown: {
-      contact: { score: contactPts, max: 15 },
-      summary: { score: summaryPts, max: 15 },
-      experience: { score: expPts, max: 30 },
-      projects: { score: projPts, max: 15 },
-      education: { score: eduPts, max: 10 },
-      skills: { score: skillsPts, max: 15 },
-    },
-    disclaimer,
-  };
+    { source: 'deterministic' }
+  );
 }
 
 export default {

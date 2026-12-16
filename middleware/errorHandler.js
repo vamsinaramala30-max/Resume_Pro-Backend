@@ -36,6 +36,15 @@ export default function errorHandler(err, req, res, next) {
     });
   }
 
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  const retryAfterSec = Number(err?.retryAfterSeconds ?? err?.details?.retryAfterSeconds);
+  if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
+    res.setHeader('Retry-After', String(Math.ceil(retryAfterSec)));
+  }
+
   const payload = {
     ok: false,
     ...errorResponse({

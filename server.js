@@ -53,7 +53,7 @@ app.use(
       return callback(new Error(`CORS policy blocked origin: ${origin}`));
     },
     credentials: true,
-    exposedHeaders: ['Content-Disposition'],
+    exposedHeaders: ['Content-Disposition', 'Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset'],
   })
 );
 
