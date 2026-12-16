@@ -5,6 +5,7 @@ import {
   extractLegacyProfileDefaults,
 } from '../schemas/career.schema.js';
 import { normalizeResumePayload } from '../schemas/resume.schema.js';
+import { collectSkillEvidence } from './skillEvidence.service.js';
 
 export const PROFILE_ARRAY_SECTIONS = [
   'experience',
@@ -26,21 +27,73 @@ export function sanitizeAccountSummary(user = null) {
   };
 }
 
-export function buildUnifiedProfileState({ storedProfile = null, user = null, migrationRequired = false } = {}) {
+function formatAssessmentResultsSummary(results = [], catalog = []) {
+  const catalogById = new Map((Array.isArray(catalog) ? catalog : []).map((s) => [s.id, s]));
+  return [...(Array.isArray(results) ? results : [])]
+    .sort(
+      (a, b) =>
+        new Date(b.evaluatedAt || b.createdAt || 0).getTime() -
+        new Date(a.evaluatedAt || a.createdAt || 0).getTime()
+    )
+    .slice(0, 30)
+    .map((r) => ({
+      id: r.id,
+      attemptId: r.attemptId,
+      skillId: r.skillId,
+      skillName: catalogById.get(r.skillId)?.name || 'Skill',
+      scorePercent: Number(r.scorePercent || 0),
+      correctCount: Number(r.correctQuestions ?? r.correctCount ?? 0),
+      totalQuestions: Number(r.totalQuestions || 0),
+      passed: Boolean(r.passed),
+      proficiencyBand: r.proficiencyLevel || r.proficiencyBand || 'Foundation',
+      strengths: Array.isArray(r.strengths) ? r.strengths : [],
+      weaknesses: Array.isArray(r.improvementAreas)
+        ? r.improvementAreas
+        : Array.isArray(r.weaknesses)
+          ? r.weaknesses
+          : [],
+      recommendationSummary:
+        r.recommendationSummary ||
+        (Array.isArray(r.recommendations) ? r.recommendations.join(' ') : ''),
+      evaluatedAt: r.evaluatedAt || r.createdAt || null,
+    }));
+}
+
+export function buildUnifiedProfileState({
+  storedProfile = null,
+  user = null,
+  migrationRequired = false,
+  assessmentSnapshot = null,
+} = {}) {
   const hasSavedProfile = Boolean(storedProfile);
   const migration007Required = Boolean(storedProfile?._migration007Required);
   // Only fall back to legacy users.* scalar columns when no career_profiles row exists yet
   const profile = normalizeCareerProfile(storedProfile || {}, hasSavedProfile ? null : user);
   const completeness = computeCareerProfileCompleteness(profile);
+  const snapshot = assessmentSnapshot || {};
+  const skillEvidence = collectSkillEvidence({
+    profile,
+    requirements: snapshot.requirements || [],
+    results: snapshot.results || [],
+    catalog: snapshot.catalog || [],
+    categories: snapshot.categories || [],
+  });
+  const assessmentResults = formatAssessmentResultsSummary(
+    snapshot.results || [],
+    snapshot.catalog || []
+  );
 
   return {
     migrationRequired: Boolean(migrationRequired),
     migration007Required,
+    migration010Required: Boolean(snapshot.migration010Required),
     hasSavedProfile,
     account: sanitizeAccountSummary(user),
     legacyDefaults: extractLegacyProfileDefaults(user),
     profile,
     completeness,
+    skillEvidence,
+    assessmentResults,
   };
 }
 

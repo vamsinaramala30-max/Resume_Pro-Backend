@@ -28,7 +28,18 @@ import AppError from '../shared/errors/AppError.js';
 import {
   users as defaultUsers,
   coverLetters as defaultCoverLetters,
+  careerProfiles as defaultCareerProfiles,
 } from '../lib/db.js';
+import {
+  userSkillRequirements as defaultUserSkillRequirements,
+  assessmentResults as defaultAssessmentResults,
+  skillCatalog as defaultSkillCatalog,
+  skillCategories as defaultSkillCategories,
+} from '../lib/assessmentDb.js';
+import {
+  collectSkillEvidence,
+  loadUserAssessmentSnapshot,
+} from '../services/skillEvidence.service.js';
 import { isAccountActive } from '../utils/premium.js';
 
 export async function deleteCoverLetterWithVersions(coverLetterId, userId, repos = {}) {
@@ -49,6 +60,13 @@ export function createAiRouter(deps = {}) {
   const authMiddleware = deps.authMiddleware || defaultAuthMiddleware;
   const users = deps.users || defaultUsers;
   const coverLetters = deps.coverLetters || defaultCoverLetters;
+  const careerProfiles = deps.careerProfiles || defaultCareerProfiles;
+  const assessmentRepos = {
+    userSkillRequirements: deps.userSkillRequirements || defaultUserSkillRequirements,
+    assessmentResults: deps.assessmentResults || defaultAssessmentResults,
+    skillCatalog: deps.skillCatalog || defaultSkillCatalog,
+    skillCategories: deps.skillCategories || defaultSkillCategories,
+  };
 
 // Public AI availability check (never exposes API keys or secrets)
 router.get('/status', (req, res) => {
@@ -101,14 +119,47 @@ async function enforceAiAccessAndQuota(req, res, next) {
   next();
 }
 
-function enrichContextWithUser(resumeContext, dbUser) {
+function enrichContextWithUser(resumeContext, dbUser, extra = {}) {
   const base = resumeContext && typeof resumeContext === 'object' ? resumeContext : {};
+  const career = extra?.careerProfile || null;
+  const skillEvidence = extra?.skillEvidence || null;
   return {
     ...base,
-    profession: base.profession || base?.basics?.headline || dbUser?.profession || '',
-    location: base.location || base?.basics?.location || dbUser?.location || '',
-    bio: base.bio || dbUser?.bio || '',
+    profession: base.profession || base?.basics?.headline || career?.headline || dbUser?.profession || '',
+    location: base.location || base?.basics?.location || career?.location || dbUser?.location || '',
+    bio: base.bio || career?.summary || dbUser?.bio || '',
+    careerObjective: base.careerObjective || career?.careerObjective || '',
+    primaryTargetRole: base.primaryTargetRole || career?.primaryTargetRole || '',
+    educationLevel: base.educationLevel || career?.educationLevel || '',
+    experienceLevel: base.experienceLevel || career?.experienceLevel || '',
+    ...(skillEvidence ? { skillEvidence } : {}),
   };
+}
+
+async function loadBestEffortCareerContext(userId, resumeData = null) {
+  if (!userId) return { careerProfile: null, skillEvidence: null };
+  try {
+    const [careerProfile, assessmentSnapshot] = await Promise.all([
+      careerProfiles?.findByUser ? careerProfiles.findByUser(userId).catch(() => null) : null,
+      loadUserAssessmentSnapshot(userId, assessmentRepos).catch(() => ({
+        requirements: [],
+        results: [],
+        catalog: [],
+        categories: [],
+      })),
+    ]);
+    const skillEvidence = collectSkillEvidence({
+      profile: careerProfile,
+      resume: resumeData,
+      requirements: assessmentSnapshot.requirements,
+      results: assessmentSnapshot.results,
+      catalog: assessmentSnapshot.catalog,
+      categories: assessmentSnapshot.categories,
+    });
+    return { careerProfile, skillEvidence };
+  } catch {
+    return { careerProfile: null, skillEvidence: null };
+  }
 }
 
 // Authenticated AI usage & quota endpoint (zero cost)
@@ -149,7 +200,8 @@ router.post(
     const slot = req.aiQuotaSlot;
     try {
       const { messages, resumeContext } = req.body;
-      const enriched = enrichContextWithUser(resumeContext, req.dbUser);
+      const extra = await loadBestEffortCareerContext(req.user.id, resumeContext);
+      const enriched = enrichContextWithUser(resumeContext, req.dbUser, extra);
       const result = await chatWithUsage(messages, enriched);
       const aiUsage = await slot.commit({
         endpoint: 'chat',
@@ -181,7 +233,8 @@ router.post(
     let emittedChunks = 0;
     try {
       const { messages, resumeContext } = req.body;
-      const enriched = enrichContextWithUser(resumeContext, req.dbUser);
+      const extra = await loadBestEffortCareerContext(req.user.id, resumeContext);
+      const enriched = enrichContextWithUser(resumeContext, req.dbUser, extra);
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
@@ -230,7 +283,13 @@ router.post(
     const slot = req.aiQuotaSlot;
     try {
       const { content, section, mode, context = {} } = req.body;
-      const result = await improveContent(content, section, enrichContextWithUser(context, req.dbUser), { mode });
+      const extra = await loadBestEffortCareerContext(req.user.id, context);
+      const result = await improveContent(
+        content,
+        section,
+        enrichContextWithUser(context, req.dbUser, extra),
+        { mode }
+      );
       const aiUsage = await slot.commit({
         endpoint: `improve:${mode}`,
         model: result.model,
@@ -269,7 +328,13 @@ router.post(
     const slot = req.aiQuotaSlot;
     try {
       const { resumeData, targetRole = '', jobDescription = '' } = req.body;
-      const result = await suggestSkills(resumeData, { targetRole, jobDescription });
+      const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
+      const result = await suggestSkills(resumeData, {
+        targetRole,
+        jobDescription,
+        skillEvidence: extra.skillEvidence,
+        careerContext: enrichContextWithUser({}, req.dbUser, extra),
+      });
       const aiUsage = await slot.commit({
         endpoint: 'skills',
         model: result.model,
@@ -305,7 +370,12 @@ router.post(
     const slot = req.aiQuotaSlot;
     try {
       const { resumeData, jobDescription, targetRole = '' } = req.body;
-      const result = await tailorResumeToJob(resumeData, jobDescription, { targetRole });
+      const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
+      const result = await tailorResumeToJob(resumeData, jobDescription, {
+        targetRole,
+        skillEvidence: extra.skillEvidence,
+        careerContext: enrichContextWithUser({}, req.dbUser, extra),
+      });
       const aiUsage = await slot.commit({
         endpoint: 'tailor',
         model: result._meta?.model,
@@ -336,7 +406,11 @@ router.post(
     const slot = req.aiQuotaSlot;
     try {
       const { resumeData, jobDescription = '' } = req.body;
-      const analysis = await analyzeATS(resumeData, jobDescription);
+      const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
+      const analysis = await analyzeATS(resumeData, jobDescription, {
+        skillEvidence: extra.skillEvidence,
+        careerContext: enrichContextWithUser({}, req.dbUser, extra),
+      });
       const aiUsage = await slot.commit({
         endpoint: 'ats',
         model: analysis._meta?.model,
@@ -365,7 +439,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
     try {
-      const result = await generateSummary(enrichContextWithUser(req.body.userProfile, req.dbUser));
+      const extra = await loadBestEffortCareerContext(req.user.id, req.body.userProfile);
+      const result = await generateSummary(enrichContextWithUser(req.body.userProfile, req.dbUser, extra));
       const aiUsage = await slot.commit({
         endpoint: 'summary',
         model: result.model,
@@ -399,7 +474,12 @@ router.post(
   asyncHandler(async (req, res) => {
     const slot = req.aiQuotaSlot;
     try {
-      const result = await generateCoverLetter(req.body.resumeData, req.body);
+      const extra = await loadBestEffortCareerContext(req.user.id, req.body.resumeData);
+      const result = await generateCoverLetter(req.body.resumeData, {
+        ...req.body,
+        skillEvidence: extra.skillEvidence,
+        careerContext: enrichContextWithUser({}, req.dbUser, extra),
+      });
       const aiUsage = await slot.commit({
         endpoint: 'cover-letter',
         model: result._meta?.model,
@@ -568,8 +648,11 @@ router.post(
   asyncHandler(async (req, res) => {
     const { section, data, jobDescription = '' } = req.body;
     if (section === 'ats') {
-      const diagnostic = analyzeResumeDeterministic(data, jobDescription);
-      return res.json({ ok: true, diagnostic });
+      const extra = await loadBestEffortCareerContext(req.user.id, data);
+      const diagnostic = analyzeResumeDeterministic(data, jobDescription, {
+        skillEvidence: extra.skillEvidence,
+      });
+      return res.json({ ok: true, diagnostic, skillEvidence: extra.skillEvidence });
     }
     const analysis = analyzeResumeSection(section, data);
     const suggestions = getSuggestions(section, data);

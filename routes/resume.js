@@ -2,7 +2,9 @@ import express from 'express';
 import crypto from 'crypto';
 import multer from 'multer';
 import { z } from 'zod';
-import { resumes, resumeVersions, users } from '../lib/db.js';
+import { resumes, resumeVersions, users, careerProfiles } from '../lib/db.js';
+import { skillCatalog, userSkillRequirements } from '../lib/assessmentDb.js';
+import { evaluateFirstResumeGate, assertCanCreateResume } from '../services/assessmentGate.service.js';
 import authMiddleware from '../middleware/auth.js';
 import isPremium from '../middleware/isPremium.js';
 import asyncHandler from '../middleware/asyncHandler.js';
@@ -24,7 +26,38 @@ import { importResumeFromBuffer } from '../services/resumeParser.service.js';
 
 export function createResumeRouter(deps = {}) {
   const authMw = deps.authMiddleware || authMiddleware;
+  const isPremiumMw = deps.isPremium || isPremium;
   const importResume = deps.importResumeFromBuffer || importResumeFromBuffer;
+  const usersRepo = deps.users || users;
+  const resumesRepo = deps.resumes || resumes;
+  const versionsRepo = deps.resumeVersions || resumeVersions;
+  const careerProfilesRepo = deps.careerProfiles || careerProfiles;
+  const requirementsRepo = deps.userSkillRequirements || userSkillRequirements;
+  const skillsRepo = deps.skillCatalog || skillCatalog;
+  const checkResumeCreationGate =
+    deps.checkResumeCreationGate ||
+    (async (userId) => {
+      const countFn = resumesRepo.countTotalHistoryByUserId || resumesRepo.countByUserId;
+      const existingResumesCount = await countFn(userId);
+      if (existingResumesCount > 0) {
+        return { unlocked: true, existingResumesCount, reason: 'EXISTING_RESUME_OWNER' };
+      }
+
+      const [careerProfile, requirements, skills] = await Promise.all([
+        careerProfilesRepo.findByUser(userId),
+        requirementsRepo.listByUser(userId),
+        skillsRepo.listActive(),
+      ]);
+      const skillsById = new Map(skills.map((s) => [s.id, s]));
+      const gate = evaluateFirstResumeGate({
+        careerProfile,
+        requirements,
+        existingResumesCount,
+        skillsById,
+      });
+      assertCanCreateResume(gate);
+      return gate;
+    });
   const router = express.Router();
 
 const importUpload = multer({
@@ -99,13 +132,13 @@ function generateShareSlug() {
 }
 
 async function assertWithinResumeQuota(userId) {
-  const user = await users.findById(userId);
+  const user = await usersRepo.findById(userId);
   const entitlements = getUserEntitlements(user);
   if (entitlements.maxResumes === null || entitlements.maxResumes === undefined) {
     return user;
   }
 
-  const currentCount = await resumes.countByUserId(userId);
+  const currentCount = await resumesRepo.countByUserId(userId);
   if (currentCount >= entitlements.maxResumes) {
     throw new AppError({
       statusCode: 403,
@@ -120,13 +153,13 @@ async function assertWithinResumeQuota(userId) {
 // List authenticated user's resumes (paginated envelope)
 router.get(
   '/',
-  authMiddleware,
+  authMw,
   asyncHandler(async (req, res) => {
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 25));
     const search = String(req.query.search || '').trim().toLowerCase();
 
-    let list = await resumes.find({ userId: req.user.id }, { page, limit });
+    let list = await resumesRepo.find({ userId: req.user.id }, { page, limit });
     list = list.map(mapNormalizedResume);
 
     if (search) {
@@ -136,7 +169,7 @@ router.get(
       );
     }
 
-    const total = await resumes.countByUserId(req.user.id);
+    const total = await resumesRepo.countByUserId(req.user.id);
 
     res.json({
       ok: true,
@@ -149,9 +182,9 @@ router.get(
 // Backward-compatible list endpoint returning array
 router.get(
   '/me',
-  authMiddleware,
+  authMw,
   asyncHandler(async (req, res) => {
-    const data = await resumes.find({ userId: req.user.id });
+    const data = await resumesRepo.find({ userId: req.user.id });
     res.json(data.map(mapNormalizedResume));
   })
 );
@@ -160,6 +193,25 @@ router.get(
 router.get('/templates', (req, res) => {
   res.json({ ok: true, templates: TEMPLATE_CATALOG });
 });
+
+router.get(
+  '/gate',
+  authMw,
+  asyncHandler(async (req, res) => {
+    try {
+      const gate = await checkResumeCreationGate(req.user.id);
+      res.json({ ok: true, gate });
+    } catch (err) {
+      if (
+        (err?.code === 'SKILL_ASSESSMENT_REQUIRED' || err?.code === 'ASSESSMENT_REQUIRED') &&
+        err?.details
+      ) {
+        return res.json({ ok: true, gate: err.details.gate || err.details });
+      }
+      throw err;
+    }
+  })
+);
 
 // Import PDF or DOCX resume into normalized Schema v2 (MUST be declared before /:id)
 router.post(
@@ -201,7 +253,7 @@ router.get(
   publicShareLimiter,
   validateParams(slugParamSchema),
   asyncHandler(async (req, res) => {
-    const row = await resumes.findPublicBySlug(req.params.slug);
+    const row = await resumesRepo.findPublicBySlug(req.params.slug);
     if (!row) {
       throw new AppError({
         statusCode: 404,
@@ -217,10 +269,10 @@ router.get(
 // Get single resume by ID
 router.get(
   '/:id',
-  authMiddleware,
+  authMw,
   validateParams(idParamSchema),
   asyncHandler(async (req, res) => {
-    const row = await resumes.findOne({ id: req.params.id, userId: req.user.id });
+    const row = await resumesRepo.findOne({ id: req.params.id, userId: req.user.id });
     if (!row) {
       throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
     }
@@ -230,6 +282,7 @@ router.get(
 
 // Create resume (POST /api/resume and back-compat POST /api/resume/save)
 async function handleCreateResume(req, res, forcePremium = false) {
+  await checkResumeCreationGate(req.user.id);
   const user = await assertWithinResumeQuota(req.user.id);
   const rawPayload = req.body?.payload ?? req.body;
   const requestedTemplate = req.body?.templateId || rawPayload?.meta?.design?.templateId || rawPayload?.templateId || 'ats';
@@ -245,7 +298,7 @@ async function handleCreateResume(req, res, forcePremium = false) {
     req.body?.title ||
     (normalized.basics?.fullName ? `${normalized.basics.fullName}'s Resume` : 'Untitled Resume');
 
-  const created = await resumes.create({
+  const created = await resumesRepo.create({
     userId: req.user.id,
     payload: normalized,
     title,
@@ -258,7 +311,7 @@ async function handleCreateResume(req, res, forcePremium = false) {
 
   // Create initial version snapshot (best-effort)
   try {
-    await resumeVersions.create({
+    await versionsRepo.create({
       resumeId: created.id,
       userId: req.user.id,
       label: 'Initial version',
@@ -275,22 +328,22 @@ async function handleCreateResume(req, res, forcePremium = false) {
 
 router.post(
   '/',
-  authMiddleware,
+  authMw,
   validateBody(saveResumeSchema),
   asyncHandler(async (req, res) => handleCreateResume(req, res, false))
 );
 
 router.post(
   '/save',
-  authMiddleware,
+  authMw,
   validateBody(saveResumeSchema),
   asyncHandler(async (req, res) => handleCreateResume(req, res, false))
 );
 
 router.post(
   '/save-premium',
-  authMiddleware,
-  isPremium,
+  authMw,
+  isPremiumMw,
   validateBody(saveResumeSchema),
   asyncHandler(async (req, res) => handleCreateResume(req, res, true))
 );
@@ -298,16 +351,16 @@ router.post(
 // Update resume in-place (prevents duplicates on edit/autosave)
 router.put(
   '/:id',
-  authMiddleware,
+  authMw,
   validateParams(idParamSchema),
   validateBody(saveResumeSchema),
   asyncHandler(async (req, res) => {
-    const existing = await resumes.findOne({ id: req.params.id, userId: req.user.id });
+    const existing = await resumesRepo.findOne({ id: req.params.id, userId: req.user.id });
     if (!existing) {
       throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
     }
 
-    const user = await users.findById(req.user.id);
+    const user = await usersRepo.findById(req.user.id);
     const rawPayload = req.body?.payload ?? existing.payload;
     const requestedTemplate =
       req.body?.templateId ||
@@ -320,7 +373,7 @@ router.put(
     normalized.meta.design.templateId = enforcedTemplateId;
     const atsScore = computeResumeAtsHeuristic(normalized);
 
-    const updated = await resumes.update(existing.id, req.user.id, {
+    const updated = await resumesRepo.update(existing.id, req.user.id, {
       title: req.body?.title !== undefined ? req.body.title : existing.title,
       payload: normalized,
       schemaVersion: 2,
@@ -332,7 +385,7 @@ router.put(
     if (req.body?.createVersion) {
       if (isActivePremium(user)) {
         try {
-          await resumeVersions.create({
+          await versionsRepo.create({
             resumeId: existing.id,
             userId: req.user.id,
             label: req.body.versionLabel || 'Manual snapshot',
@@ -352,11 +405,11 @@ router.put(
 // Toggle or regenerate public share link (owner-only)
 router.patch(
   '/:id/share',
-  authMiddleware,
+  authMw,
   validateParams(idParamSchema),
   validateBody(shareUpdateSchema),
   asyncHandler(async (req, res) => {
-    const existing = await resumes.findOne({ id: req.params.id, userId: req.user.id });
+    const existing = await resumesRepo.findOne({ id: req.params.id, userId: req.user.id });
     if (!existing) {
       throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
     }
@@ -367,7 +420,7 @@ router.patch(
         ? generateShareSlug()
         : existing.shareSlug;
 
-    const updated = await resumes.update(existing.id, req.user.id, {
+    const updated = await resumesRepo.update(existing.id, req.user.id, {
       isPublic: Boolean(isPublic),
       shareSlug: nextSlug,
     });
@@ -384,11 +437,12 @@ router.patch(
 // Duplicate an existing resume
 router.post(
   '/:id/duplicate',
-  authMiddleware,
+  authMw,
   validateParams(idParamSchema),
   asyncHandler(async (req, res) => {
+    await checkResumeCreationGate(req.user.id);
     const user = await assertWithinResumeQuota(req.user.id);
-    const existing = await resumes.findOne({ id: req.params.id, userId: req.user.id });
+    const existing = await resumesRepo.findOne({ id: req.params.id, userId: req.user.id });
     if (!existing) {
       throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
     }
@@ -401,7 +455,7 @@ router.post(
 
     const normalized = normalizeResumePayload(existing.payload, targetTemplate);
     normalized.meta.design.templateId = targetTemplate;
-    const created = await resumes.create({
+    const created = await resumesRepo.create({
       userId: req.user.id,
       payload: normalized,
       title: `${existing.title || 'Untitled Resume'} (Copy)`,
@@ -413,7 +467,7 @@ router.post(
     });
 
     try {
-      await resumeVersions.create({
+      await versionsRepo.create({
         resumeId: created.id,
         userId: req.user.id,
         label: 'Initial copy',
@@ -431,11 +485,11 @@ router.post(
 // List versions for a resume (PRO)
 router.get(
   '/:id/versions',
-  authMiddleware,
-  isPremium,
+  authMw,
+  isPremiumMw,
   validateParams(idParamSchema),
   asyncHandler(async (req, res) => {
-    const versions = await resumeVersions.listByResume(req.params.id, req.user.id);
+    const versions = await versionsRepo.listByResume(req.params.id, req.user.id);
     res.json({ ok: true, versions });
   })
 );
@@ -443,23 +497,23 @@ router.get(
 // Restore a version snapshot (PRO)
 router.post(
   '/:id/versions/:versionId/restore',
-  authMiddleware,
-  isPremium,
+  authMw,
+  isPremiumMw,
   validateParams(versionParamSchema),
   asyncHandler(async (req, res) => {
-    const existing = await resumes.findOne({ id: req.params.id, userId: req.user.id });
+    const existing = await resumesRepo.findOne({ id: req.params.id, userId: req.user.id });
     if (!existing) {
       throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
     }
 
-    const version = await resumeVersions.findById(req.params.versionId, req.params.id, req.user.id);
+    const version = await versionsRepo.findById(req.params.versionId, req.params.id, req.user.id);
     if (!version) {
       throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Version not found', expose: true });
     }
 
     // Best-effort backup of current state before restoring
     try {
-      await resumeVersions.create({
+      await versionsRepo.create({
         resumeId: existing.id,
         userId: req.user.id,
         label: 'Pre-restore backup',
@@ -471,7 +525,7 @@ router.post(
     }
 
     const normalized = normalizeResumePayload(version.payload, existing.templateId || 'ats');
-    const updated = await resumes.update(req.params.id, req.user.id, {
+    const updated = await resumesRepo.update(req.params.id, req.user.id, {
       payload: normalized,
       schemaVersion: 2,
       templateId: normalized.meta?.design?.templateId || existing.templateId || 'ats',
@@ -485,14 +539,14 @@ router.post(
 // Delete resume (soft-delete if column exists, fallback to hard delete)
 router.delete(
   '/:id',
-  authMiddleware,
+  authMw,
   validateParams(idParamSchema),
   asyncHandler(async (req, res) => {
     let deleted = null;
     try {
-      deleted = await resumes.softDelete(req.params.id, req.user.id);
+      deleted = await resumesRepo.softDelete(req.params.id, req.user.id);
     } catch {
-      deleted = await resumes.findOneAndDelete({ id: req.params.id, userId: req.user.id });
+      deleted = await resumesRepo.findOneAndDelete({ id: req.params.id, userId: req.user.id });
     }
 
     if (!deleted) {

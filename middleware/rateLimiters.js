@@ -1,4 +1,9 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+
+function userOrIpKey(req) {
+  if (req.user?.id) return `user:${req.user.id}`;
+  return ipKeyGenerator(req.ip || '127.0.0.1');
+}
 
 export const authLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -78,4 +83,40 @@ export const refreshLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many session refresh requests. Please try again shortly.' } },
+});
+
+export const assessmentReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 180,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many assessment requests. Please slow down.' } },
+});
+
+export const assessmentStartLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many assessment start attempts. Please wait a moment.' } },
+});
+
+export const assessmentAnswerLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 240,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many answer save requests. Please wait a moment.' } },
+});
+
+export const assessmentSubmitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many submission requests. Please try again shortly.' } },
 });

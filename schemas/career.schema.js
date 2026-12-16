@@ -150,6 +150,12 @@ function normalizeSkillGroup(g = {}) {
 export const careerProfileSchema = z.object({
   headline: z.string().trim().max(180).default(''),
   summary: z.string().trim().max(3000).default(''),
+  careerObjective: z.string().trim().max(2000).optional().default(''),
+  primaryTargetRole: z.string().trim().max(150).optional().default(''),
+  educationLevel: z.string().trim().max(100).optional().default(''),
+  experienceLevel: z.string().trim().max(100).optional().default(''),
+  onboardingCompletedAt: z.string().nullable().optional().default(null),
+  firstResumeUnlockedAt: z.string().nullable().optional().default(null),
   phone: z.string().trim().max(50).default(''),
   location: z.string().trim().max(140).default(''),
   website: optionalWebUrlSchema,
@@ -192,6 +198,12 @@ export function normalizeCareerProfile(raw = {}, fallbackUser = null) {
   const candidate = {
     headline: clean(source.headline || fallbackUser?.profession, 180),
     summary: clean(source.summary || fallbackUser?.bio, 3000),
+    careerObjective: clean(source.careerObjective, 2000),
+    primaryTargetRole: clean(source.primaryTargetRole || source.targetRoles?.[0], 150),
+    educationLevel: clean(source.educationLevel, 100),
+    experienceLevel: clean(source.experienceLevel, 100),
+    onboardingCompletedAt: source.onboardingCompletedAt || null,
+    firstResumeUnlockedAt: source.firstResumeUnlockedAt || null,
     phone: clean(source.phone || fallbackUser?.phone, 50),
     location: clean(source.location || fallbackUser?.location, 140),
     website: cleanSafeUrl(source.website, 500),
@@ -341,10 +353,17 @@ export function computeCareerProfileCompleteness(profile) {
     },
     {
       key: 'preferences',
-      label: 'Career Preferences',
-      done: p.targetRoles.length > 0 || p.careerInterests.length > 0 || p.preferredLocations.length > 0 || p.workMode !== 'unspecified',
+      label: 'Career Objective & Preferences',
+      done: Boolean(
+        p.careerObjective ||
+          p.primaryTargetRole ||
+          p.targetRoles.length > 0 ||
+          p.careerInterests.length > 0 ||
+          p.preferredLocations.length > 0 ||
+          p.workMode !== 'unspecified'
+      ),
       optional: true,
-      hint: 'Optional: set target roles, locations, work mode, or interests.',
+      hint: 'Optional: set career objective, target roles, locations, work mode, or interests.',
     },
   ];
 

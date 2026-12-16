@@ -18,9 +18,19 @@ import {
   interviews,
   careerActivities,
 } from '../lib/db.js';
+import {
+  userSkillRequirements,
+  assessmentResults,
+  skillCatalog,
+  skillCategories,
+} from '../lib/assessmentDb.js';
 import { isAccountActive } from '../utils/premium.js';
 import { isAIConfigured, getConfiguredModel } from '../services/ai.service.js';
 import { reserveAiQuotaSlot, isMissingUsageTableError } from '../services/aiQuota.service.js';
+import {
+  collectSkillEvidence,
+  loadUserAssessmentSnapshot,
+} from '../services/skillEvidence.service.js';
 import {
   normalizeResumePayload,
   experienceItemSchema,
@@ -169,6 +179,10 @@ export function createCareerRouter(deps = {}) {
     jobApplications: deps.jobApplications || jobApplications,
     interviews: deps.interviews || interviews,
     careerActivities: deps.careerActivities || careerActivities,
+    userSkillRequirements: deps.userSkillRequirements || userSkillRequirements,
+    assessmentResults: deps.assessmentResults || assessmentResults,
+    skillCatalog: deps.skillCatalog || skillCatalog,
+    skillCategories: deps.skillCategories || skillCategories,
   };
   const authMw = deps.authMiddleware || authMiddleware;
   const storageClient = deps.storageClient;
@@ -259,6 +273,7 @@ export function createCareerRouter(deps = {}) {
         rawApplications,
         rawInterviews,
         rawActivities,
+        assessmentSnapshot,
       ] = await Promise.all([
         safeQuery(() => repos.resumes.find({ userId }, { limit: 100 }), []),
         safeQuery(() => repos.coverLetters.findByUser(userId), []),
@@ -268,6 +283,7 @@ export function createCareerRouter(deps = {}) {
         safeQuery(() => repos.jobApplications.listByUser(userId), []),
         safeQuery(() => repos.interviews.listByUser(userId), []),
         safeQuery(() => repos.careerActivities.listRecent(userId, 15), []),
+        loadUserAssessmentSnapshot(userId, repos),
       ]);
 
       const resumesList = rawResumes.map((r) => ({
@@ -277,6 +293,13 @@ export function createCareerRouter(deps = {}) {
 
       const profile = normalizeCareerProfile(rawProfile || {}, rawProfile ? null : user);
       const profileCompleteness = computeCareerProfileCompleteness(profile);
+      const skillEvidence = collectSkillEvidence({
+        profile,
+        requirements: assessmentSnapshot.requirements,
+        results: assessmentSnapshot.results,
+        catalog: assessmentSnapshot.catalog,
+        categories: assessmentSnapshot.categories,
+      });
 
       const atsScores = resumesList
         .map((r) => Number(r.atsScore) || 0)
@@ -321,6 +344,8 @@ export function createCareerRouter(deps = {}) {
         documents: rawDocuments,
         applications: rawApplications,
         interviews: rawInterviews,
+        skillEvidence,
+        assessmentResults: assessmentSnapshot.results,
       });
 
       res.json({
@@ -343,17 +368,76 @@ export function createCareerRouter(deps = {}) {
           projectsCount: profile.projects.length,
           educationCount: profile.education.length,
           skillsCount: allSkills.length,
+          assessedSkillsCount: skillEvidence.summary.totalAssessed,
+          pendingAssessmentsCount:
+            skillEvidence.summary.totalPendingAssessment + skillEvidence.summary.totalFailedAssessment,
         },
         skillsOverview: {
           groups: profile.skills,
           totalSkills: allSkills.length,
           topSkills: allSkills.slice(0, 16),
+          assessedCount: skillEvidence.summary.totalAssessed,
+          pendingAssessmentCount: skillEvidence.summary.totalPendingAssessment,
+          failedAssessmentCount: skillEvidence.summary.totalFailedAssessment,
+          selfReportedCount: skillEvidence.summary.totalSelfReported,
+          projectSupportedCount: skillEvidence.summary.totalProjectSupported,
+          experienceSupportedCount: skillEvidence.summary.totalExperienceSupported,
         },
+        skillEvidence,
         upcomingInterviews: upcomingInterviews.slice(0, 5),
         dueFollowUps: dueFollowUps.slice(0, 5),
         recentActivities: rawActivities,
         recommendations,
       });
+    })
+  );
+
+  router.get(
+    '/recommendations',
+    asyncHandler(async (req, res) => {
+      const userId = req.user.id;
+      const user = req.dbUser || (await repos.users.findById(userId));
+      const safe = async (fn, fallback) => {
+        try {
+          return await fn();
+        } catch (err) {
+          if (isMissingPhase5SchemaError(err)) return fallback;
+          throw err;
+        }
+      };
+      const [rawResumes, rawCoverLetters, rawProfile, rawDocuments, rawApplications, rawInterviews, assessmentSnapshot] =
+        await Promise.all([
+          safe(() => repos.resumes.find({ userId }, { limit: 100 }), []),
+          safe(() => repos.coverLetters.findByUser(userId), []),
+          safe(() => repos.careerProfiles.findByUser(userId), null),
+          safe(() => repos.careerDocuments.listByUser(userId), []),
+          safe(() => repos.jobApplications.listByUser(userId), []),
+          safe(() => repos.interviews.listByUser(userId), []),
+          loadUserAssessmentSnapshot(userId, repos),
+        ]);
+      const resumesList = rawResumes.map((r) => ({
+        ...r,
+        payload: normalizeResumePayload(r.payload, r.templateId || 'ats'),
+      }));
+      const profile = normalizeCareerProfile(rawProfile || {}, rawProfile ? null : user);
+      const skillEvidence = collectSkillEvidence({
+        profile,
+        requirements: assessmentSnapshot.requirements,
+        results: assessmentSnapshot.results,
+        catalog: assessmentSnapshot.catalog,
+        categories: assessmentSnapshot.categories,
+      });
+      const recommendations = generateCareerRecommendations({
+        profile,
+        resumes: resumesList,
+        coverLetters: rawCoverLetters,
+        documents: rawDocuments,
+        applications: rawApplications,
+        interviews: rawInterviews,
+        skillEvidence,
+        assessmentResults: assessmentSnapshot.results,
+      });
+      res.json({ ok: true, recommendations, skillEvidence });
     })
   );
 
@@ -377,6 +461,10 @@ export function createCareerRouter(deps = {}) {
   });
 
   const preferencesUpdateSchema = z.object({
+    careerObjective: z.string().trim().max(2000).optional(),
+    primaryTargetRole: z.string().trim().max(150).optional(),
+    educationLevel: z.string().trim().max(100).optional(),
+    experienceLevel: z.string().trim().max(100).optional(),
     targetRoles: z.array(z.string().trim().min(1).max(100)).max(12).optional(),
     careerInterests: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
     preferredLocations: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
@@ -401,7 +489,22 @@ export function createCareerRouter(deps = {}) {
   });
 
   async function saveProfileForUser(userId, candidateProfile, activityTitle, metadata = {}) {
-    const normalized = normalizeCareerProfile(candidateProfile, null);
+    let existing = null;
+    if (!candidateProfile?.onboardingCompletedAt || !candidateProfile?.firstResumeUnlockedAt) {
+      try {
+        existing = await repos.careerProfiles.findByUser(userId);
+      } catch {
+        existing = null;
+      }
+    }
+    const normalized = normalizeCareerProfile(
+      {
+        ...candidateProfile,
+        onboardingCompletedAt: candidateProfile?.onboardingCompletedAt ?? existing?.onboardingCompletedAt ?? null,
+        firstResumeUnlockedAt: candidateProfile?.firstResumeUnlockedAt ?? existing?.firstResumeUnlockedAt ?? null,
+      },
+      null
+    );
     try {
       const saved = await repos.careerProfiles.upsert(userId, normalized);
       await safeRecordActivity(repos.careerActivities, {
@@ -434,7 +537,13 @@ export function createCareerRouter(deps = {}) {
           throw err;
         }
       }
-      const state = buildUnifiedProfileState({ storedProfile: stored, user, migrationRequired });
+      const assessmentSnapshot = await loadUserAssessmentSnapshot(req.user.id, repos);
+      const state = buildUnifiedProfileState({
+        storedProfile: stored,
+        user,
+        migrationRequired,
+        assessmentSnapshot,
+      });
       res.json({
         ok: true,
         ...state,
@@ -454,13 +563,23 @@ export function createCareerRouter(deps = {}) {
         projectsCount: req.body.projects?.length || 0,
       }
     );
+    const assessmentSnapshot = await loadUserAssessmentSnapshot(req.user.id, repos);
+    const state = buildUnifiedProfileState({
+      storedProfile: saved,
+      user,
+      migrationRequired: false,
+      assessmentSnapshot,
+    });
     res.json({
       ok: true,
       hasSavedProfile: true,
       migration007Required: Boolean(saved?._migration007Required),
+      migration010Required: state.migration010Required,
       account: sanitizeAccountSummary(user),
       profile: saved,
-      completeness: computeCareerProfileCompleteness(saved),
+      completeness: state.completeness,
+      skillEvidence: state.skillEvidence,
+      assessmentResults: state.assessmentResults,
     });
   });
 
@@ -483,6 +602,10 @@ export function createCareerRouter(deps = {}) {
       const base = normalizeCareerProfile(existing || {}, null);
       const merged = {
         ...base,
+        ...(req.body.careerObjective !== undefined ? { careerObjective: req.body.careerObjective } : {}),
+        ...(req.body.primaryTargetRole !== undefined ? { primaryTargetRole: req.body.primaryTargetRole } : {}),
+        ...(req.body.educationLevel !== undefined ? { educationLevel: req.body.educationLevel } : {}),
+        ...(req.body.experienceLevel !== undefined ? { experienceLevel: req.body.experienceLevel } : {}),
         ...(req.body.targetRoles !== undefined ? { targetRoles: req.body.targetRoles } : {}),
         ...(req.body.careerInterests !== undefined ? { careerInterests: req.body.careerInterests } : {}),
         ...(req.body.preferredLocations !== undefined ? { preferredLocations: req.body.preferredLocations } : {}),
@@ -490,13 +613,21 @@ export function createCareerRouter(deps = {}) {
         ...(req.body.yearsExperience !== undefined ? { yearsExperience: req.body.yearsExperience } : {}),
       };
       const saved = await saveProfileForUser(req.user.id, merged, 'Updated Career Preferences');
+      const assessmentSnapshot = await loadUserAssessmentSnapshot(req.user.id, repos);
+      const state = buildUnifiedProfileState({
+        storedProfile: saved,
+        user,
+        migrationRequired: false,
+        assessmentSnapshot,
+      });
       res.json({
         ok: true,
         hasSavedProfile: true,
         migration007Required: Boolean(saved?._migration007Required),
         account: sanitizeAccountSummary(user),
         profile: saved,
-        completeness: computeCareerProfileCompleteness(saved),
+        completeness: state.completeness,
+        skillEvidence: state.skillEvidence,
       });
     })
   );
@@ -519,11 +650,19 @@ export function createCareerRouter(deps = {}) {
         { ...base, skills: req.body.skills },
         'Updated Career Profile Skills'
       );
+      const assessmentSnapshot = await loadUserAssessmentSnapshot(req.user.id, repos);
+      const state = buildUnifiedProfileState({
+        storedProfile: saved,
+        user: null,
+        migrationRequired: false,
+        assessmentSnapshot,
+      });
       res.json({
         ok: true,
         migration007Required: Boolean(saved?._migration007Required),
         profile: saved,
-        completeness: computeCareerProfileCompleteness(saved),
+        completeness: state.completeness,
+        skillEvidence: state.skillEvidence,
       });
     })
   );
@@ -2041,11 +2180,23 @@ export function createCareerRouter(deps = {}) {
         });
       }
 
-      const resumesList = await repos.resumes.find({ userId: req.user.id }, { limit: 100 });
+      const [resumesList, rawProfile, assessmentSnapshot] = await Promise.all([
+        repos.resumes.find({ userId: req.user.id }, { limit: 100 }),
+        repos.careerProfiles.findByUser(req.user.id).catch(() => null),
+        loadUserAssessmentSnapshot(req.user.id, repos),
+      ]);
+      const skillEvidence = collectSkillEvidence({
+        profile: rawProfile ? normalizeCareerProfile(rawProfile, null) : null,
+        requirements: assessmentSnapshot.requirements,
+        results: assessmentSnapshot.results,
+        catalog: assessmentSnapshot.catalog,
+        categories: assessmentSnapshot.categories,
+      });
       const result = recommendResumesForJob(resumesList, {
         jobDescription,
         targetRole,
         company,
+        skillEvidence,
       });
 
       res.json({ ok: true, ...result });

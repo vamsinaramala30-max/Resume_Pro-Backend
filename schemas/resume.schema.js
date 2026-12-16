@@ -312,13 +312,20 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
     return createEmptyResumeV2(mapTemplateAlias(fallbackTemplateId));
   }
 
-  // Already v2
-  if (raw.schemaVersion === 2 && raw.basics) {
+  const looksLikeV2 =
+    raw.schemaVersion === 2 ||
+    Boolean(raw.basics && typeof raw.basics === 'object') ||
+    Array.isArray(raw.experience) ||
+    Array.isArray(raw.projects) ||
+    Array.isArray(raw.education);
+
+  // Already v2 (or v2-shaped payload)
+  if (looksLikeV2) {
     const candidate = {
       ...raw,
       schemaVersion: 2,
       basics: {
-        ...raw.basics,
+        ...(raw.basics || {}),
         fullName: cleanText(raw.basics?.fullName, 150),
         headline: cleanText(raw.basics?.headline, 180),
         email: cleanText(raw.basics?.email, 180),

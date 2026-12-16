@@ -28,6 +28,7 @@ import adminRoutes from './routes/admin.js';
 import subscriberRoutes from './routes/subscriber.js';
 import contactRoutes from './routes/contact.js';
 import careerRoutes from './routes/career.js';
+import assessmentsRoutes from './routes/assessments.js';
 
 printConfigStatus();
 
@@ -96,6 +97,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/subscribe', subscriberRoutes);
 app.use('/api/contact', contactRoutes);
 app.use('/api/career', careerRoutes);
+app.use('/api/assessments', assessmentsRoutes);
 
 app.get('/', (req, res) => res.send('Resume PRO Backend Running'));
 

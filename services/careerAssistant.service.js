@@ -33,7 +33,7 @@ export function extractJobRequirements(jobDescription = '') {
 
 export function recommendResumesForJob(
   resumesList = [],
-  { jobDescription = '', targetRole = '', company = '' } = {}
+  { jobDescription = '', targetRole = '', company = '', skillEvidence = null } = {}
 ) {
   const jd = String(jobDescription || '').trim();
   const roleTokens = String(targetRole || '')
@@ -45,7 +45,7 @@ export function recommendResumesForJob(
 
   const ranked = (resumesList || []).map((resume) => {
     const normalized = normalizeResumePayload(resume.payload, resume.templateId || 'ats');
-    const diagnostic = analyzeResumeDeterministic(normalized, jd);
+    const diagnostic = analyzeResumeDeterministic(normalized, jd, { skillEvidence, targetRole });
     const fullTextLower = flattenResumeText(normalized).toLowerCase();
     const titleAndHeadline = `${resume.title || ''} ${normalized.basics?.headline || ''} ${normalized.meta?.targetRole || ''}`.toLowerCase();
 
@@ -66,6 +66,16 @@ export function recommendResumesForJob(
     if (diagnostic.matchedKeywords.length > 0) {
       reasons.push(
         `Matches ${diagnostic.matchedKeywords.length}/${jdKeywords.length || diagnostic.matchedKeywords.length} job keywords (${diagnostic.matchedKeywords.slice(0, 5).join(', ')})`
+      );
+    }
+    if (diagnostic.relevantExperience?.length > 0) {
+      reasons.push(
+        `${diagnostic.relevantExperience.length} relevant experience role(s) align with job keywords`
+      );
+    }
+    if (diagnostic.relevantProjects?.length > 0) {
+      reasons.push(
+        `${diagnostic.relevantProjects.length} relevant project(s) demonstrate target skills`
       );
     }
     if (roleBonus >= 8 && targetRole) {
@@ -91,8 +101,20 @@ export function recommendResumesForJob(
       matchScore: composite,
       keywordMatchScore: diagnostic.keywordMatchScore,
       structureScore: diagnostic.structureScore,
+      sectionCompletenessScore: diagnostic.sectionCompletenessScore,
+      formattingScore: diagnostic.formattingScore,
+      readabilityScore: diagnostic.readabilityScore,
       matchedKeywords: diagnostic.matchedKeywords,
       missingKeywords: diagnostic.missingKeywords,
+      matchingSkills: diagnostic.matchedKeywords,
+      missingSkills: diagnostic.missingKeywords,
+      assessedNotOnResumeMatches: diagnostic.assessedNotOnResumeMatches || [],
+      relevantProjects: diagnostic.relevantProjects || [],
+      relevantExperience: diagnostic.relevantExperience || [],
+      keywordCoverage: diagnostic.keywordCoverage,
+      missingInformation: diagnostic.missingInformation || [],
+      areasToImprove: (diagnostic.suggestions || []).slice(0, 6),
+      criteriaBreakdown: diagnostic.criteriaBreakdown || [],
       missingRequirements: missingRequirements.slice(0, 6),
       reasons,
     };
@@ -110,6 +132,7 @@ export function recommendResumesForJob(
     extractedKeywords: jdKeywords,
     extractedRequirements: requirements,
     context: { targetRole, company },
+    skillEvidenceSummary: skillEvidence?.summary || null,
     disclaimer:
       'Matching and gap diagnostics are computed strictly from your saved resume content and the provided job description. No qualifications or hiring outcomes are invented or guaranteed.',
   };
@@ -122,10 +145,125 @@ export function generateCareerRecommendations({
   documents = [],
   applications = [],
   interviews = [],
+  skillEvidence = null,
+  assessmentResults = [],
 } = {}) {
   const recommendations = [];
   const now = Date.now();
   const completeness = computeCareerProfileCompleteness(profile || {});
+
+  // 1. Assessment-grounded Skills to Improve & Pending Assessments
+  const failedSkills = (skillEvidence?.pendingAssessment || []).filter((s) => s.isFailedAssessment);
+  const pendingSkills = (skillEvidence?.pendingAssessment || []).filter((s) => s.isPendingAssessment);
+
+  if (failedSkills.length > 0) {
+    const target = failedSkills[0];
+    const weakList = (target.weakTopics || []).slice(0, 3);
+    recommendations.push({
+      id: `improve-skill-${target.skillId || target.key}`,
+      priority: 'high',
+      category: 'skills_to_improve',
+      title: `Strengthen & retake ${target.name} assessment (${target.latestScorePercent ?? 0}%)`,
+      description: weakList.length
+        ? `Your recent ${target.name} attempt scored ${target.latestScorePercent ?? 0}%. Focus on ${weakList.join(', ')} before retaking.`
+        : `Your latest ${target.name} attempt did not meet the passing threshold. Review fundamentals and retake when ready.`,
+      whyRecommended: `Based on your ${target.name} assessment score (${target.latestScorePercent ?? 0}%).`,
+      skillName: target.name,
+      weakTopics: weakList,
+      scorePercent: target.latestScorePercent ?? null,
+      actionLabel: `Practice & Retake ${target.name}`,
+      actionPath: target.skillId ? `/skills/assess/${target.skillId}` : '/skills',
+    });
+  }
+
+  if (pendingSkills.length > 0) {
+    const firstPending = pendingSkills[0];
+    recommendations.push({
+      id: `pending-skill-${firstPending.skillId || firstPending.key}`,
+      priority: 'high',
+      category: 'skills_to_improve',
+      title: `Complete ${pendingSkills.length} pending skill assessment${pendingSkills.length > 1 ? 's' : ''}`,
+      description: `Selected skill(s) awaiting verified assessment: ${pendingSkills.slice(0, 4).map((s) => s.name).join(', ')}. Selected skills remain unverified until assessed.`,
+      whyRecommended: 'New or required skills remain marked pending until you pass their assessment.',
+      skillName: firstPending.name,
+      actionLabel: `Assess ${firstPending.name}`,
+      actionPath: firstPending.skillId ? `/skills/assess/${firstPending.skillId}` : '/skills',
+    });
+  }
+
+  // 2. Learning Topics grounded in weak assessment topics or low-scoring categories
+  const weakTopicEntries = [];
+  for (const s of skillEvidence?.classifiedSkills || []) {
+    if (Array.isArray(s.weakTopics) && s.weakTopics.length > 0) {
+      weakTopicEntries.push({
+        skillName: s.name,
+        topics: s.weakTopics,
+        scorePercent: s.latestScorePercent ?? s.bestScorePercent ?? null,
+      });
+    }
+  }
+  if (weakTopicEntries.length === 0 && Array.isArray(assessmentResults)) {
+    for (const r of assessmentResults) {
+      if (Array.isArray(r.weaknesses) && r.weaknesses.length > 0) {
+        weakTopicEntries.push({
+          skillName: r.skillName || 'Skill',
+          topics: r.weaknesses,
+          scorePercent: r.scorePercent ?? null,
+        });
+      }
+    }
+  }
+  if (weakTopicEntries.length > 0) {
+    const primary = weakTopicEntries[0];
+    const allTopics = Array.from(
+      new Set(weakTopicEntries.flatMap((entry) => entry.topics || []))
+    ).slice(0, 5);
+    recommendations.push({
+      id: 'learning-topics-gap',
+      priority: 'medium',
+      category: 'learning_topics',
+      title: `Focused learning topics for ${primary.skillName}`,
+      description: `Targeted study topics from assessment diagnostics: ${allTopics.join(', ')}. Reviewing these directly addresses missed concept areas.`,
+      whyRecommended: `Derived from topic-level accuracy gaps in ${primary.skillName}${primary.scorePercent !== null ? ` (${primary.scorePercent}%)` : ''}.`,
+      weakTopics: allTopics,
+      actionLabel: 'View Learning Breakdown',
+      actionPath: '/skills',
+    });
+  }
+
+  // 3. Relevant Projects to Build (grounded in profile projects, target role, and uncorroborated/weak skills)
+  const targetRole =
+    profile?.primaryTargetRole || (Array.isArray(profile?.targetRoles) ? profile.targetRoles[0] : '') || '';
+  const assessedNotProjectBacked = (skillEvidence?.assessed || []).filter(
+    (s) => !s.isProjectSupported && !s.isExperienceSupported
+  );
+  const weakOrPendingSkillNames = [
+    ...failedSkills.map((s) => s.name),
+    ...pendingSkills.map((s) => s.name),
+    ...assessedNotProjectBacked.map((s) => s.name),
+  ].slice(0, 3);
+
+  if ((profile?.projects?.length || 0) === 0 || assessedNotProjectBacked.length > 0 || failedSkills.length > 0) {
+    const focusSkillsText = weakOrPendingSkillNames.length
+      ? weakOrPendingSkillNames.join(', ')
+      : targetRole || 'your core stack';
+    recommendations.push({
+      id: 'project-to-build',
+      priority: (profile?.projects?.length || 0) === 0 ? 'high' : 'medium',
+      category: 'projects_to_build',
+      title: targetRole
+        ? `Build a ${targetRole} portfolio project using ${focusSkillsText}`
+        : `Build a practical project demonstrating ${focusSkillsText}`,
+      description:
+        'Assessments verify conceptual proficiency, not hands-on delivery. Ship a documented project with architecture notes, tests, and measurable outcomes to pair verified skill scores with project evidence.',
+      whyRecommended:
+        (profile?.projects?.length || 0) === 0
+          ? 'Your profile has no practical projects yet.'
+          : `Skill(s) (${focusSkillsText}) lack project-level evidence in your profile.`,
+      actionLabel: 'Add Built Project to Profile',
+      actionPath: '/career/profile#projects',
+    });
+  }
 
   if (completeness.percent < 85) {
     recommendations.push({
@@ -133,43 +271,74 @@ export function generateCareerRecommendations({
       priority: completeness.percent < 50 ? 'high' : 'medium',
       category: 'profile',
       title: `Complete your Career Profile (${completeness.percent}% ready)`,
-      description: `Missing: ${completeness.missing.slice(0, 4).join(', ')}. Keeping your verified career profile complete lets you reuse accurate entries across tailored resumes.`,
+      description: `Missing: ${completeness.missing.slice(0, 4).join(', ')}. Keeping your career profile complete lets you reuse accurate entries across tailored resumes.`,
+      whyRecommended: `Career Profile completeness is ${completeness.percent}%.`,
       actionLabel: 'Update Career Profile',
       actionPath: '/career/profile',
     });
   }
 
+  // 4. Resume Improvements (comparing saved resumes + assessed skills + deterministic ATS)
+  const primaryResume = resumes.find((r) => r.isMaster) || resumes[0] || null;
   if (resumes.length === 0) {
     recommendations.push({
       id: 'create-first-resume',
       priority: 'high',
-      category: 'resume',
+      category: 'resume_improvements',
       title: 'Create or import your baseline resume',
-      description: 'Save at least one resume in your workspace so you can tailor it to saved job descriptions and track ATS readiness.',
+      description:
+        pendingSkills.length > 0
+          ? 'Complete your pending required skill assessment(s), then build or import your first ATS-ready resume.'
+          : 'Save at least one resume in your workspace so you can tailor it to saved job descriptions and track ATS readiness.',
+      whyRecommended: 'No saved resume exists in your workspace yet.',
       actionLabel: 'Open Builder',
       actionPath: '/builder',
     });
   } else {
-    const lowScoreResumes = resumes.filter((r) => (r.atsScore || 0) > 0 && (r.atsScore || 0) < 65);
-    if (lowScoreResumes.length > 0) {
-      const target = lowScoreResumes[0];
+    const assessedNotOnPrimary = (skillEvidence?.assessed || []).filter(
+      (s) => !JSON.stringify(primaryResume.payload?.skills || []).toLowerCase().includes(s.name.toLowerCase())
+    );
+    if (assessedNotOnPrimary.length > 0) {
+      const names = assessedNotOnPrimary.slice(0, 4).map((s) => `${s.name} (${s.bestScorePercent}%)`);
       recommendations.push({
-        id: `improve-ats-${target.id}`,
+        id: `sync-assessed-skills-${primaryResume.id}`,
         priority: 'medium',
-        category: 'resume',
-        title: `Improve ATS readiness for "${target.title || 'Untitled Resume'}" (${target.atsScore}%)`,
-        description: 'Run the ATS Check panel in the builder to address missing sections, weak action verbs, or readability issues.',
-        actionLabel: 'Review Resume',
-        actionPath: `/builder/${target.id}`,
+        category: 'resume_improvements',
+        title: `Include assessed skills in "${primaryResume.title || 'Untitled Resume'}"`,
+        description: `You passed assessments for ${names.join(', ')} that are not listed on your primary resume yet. Review and add only skills relevant to your target role.`,
+        whyRecommended: 'Assessed skill passes exist in your profile that are absent from your saved resume.',
+        actionLabel: 'Update Resume Skills',
+        actionPath: `/builder/${primaryResume.id}`,
+      });
+    }
+
+    const atsDiag = primaryResume?.payload
+      ? analyzeResumeDeterministic(primaryResume.payload, '', { skillEvidence })
+      : null;
+    const effectiveAts = atsDiag ? atsDiag.atsScore : primaryResume.atsScore || 0;
+    if (effectiveAts > 0 && effectiveAts < 72) {
+      const topMissing = (atsDiag?.missingInformation || []).slice(0, 2).map((m) => m.message);
+      recommendations.push({
+        id: `improve-ats-${primaryResume.id}`,
+        priority: 'medium',
+        category: 'resume_improvements',
+        title: `Improve ATS readiness for "${primaryResume.title || 'Untitled Resume'}" (${effectiveAts}%)`,
+        description: topMissing.length
+          ? `Address concrete gaps: ${topMissing.join('; ')}. Open the ATS Check panel to strengthen impact and structure.`
+          : 'Run the ATS Check panel in the builder to address missing sections, weak action verbs, or readability issues.',
+        whyRecommended: `Deterministic ATS score is ${effectiveAts}% (target >= 75%).`,
+        actionLabel: 'Review Resume ATS',
+        actionPath: `/builder/${primaryResume.id}`,
       });
     }
     if (!resumes.some((r) => r.isMaster) && resumes.length >= 2) {
       recommendations.push({
         id: 'pin-master-resume',
         priority: 'low',
-        category: 'documents',
+        category: 'next_steps',
         title: 'Pin a Master Resume for faster tailoring',
         description: 'Star your most complete resume in Documents so you can duplicate and tailor it for each new opportunity.',
+        whyRecommended: 'Multiple resumes saved without a Master baseline.',
         actionLabel: 'Manage Documents',
         actionPath: '/career/documents',
       });
@@ -184,9 +353,10 @@ export function generateCareerRecommendations({
     recommendations.push({
       id: `job-assist-${job.id}`,
       priority: 'medium',
-      category: 'job',
+      category: 'next_steps',
       title: `Prepare tailored materials for ${job.position} at ${job.company}`,
       description: 'Compare your existing resumes against this job description, inspect skill gaps, and draft a job-specific cover letter.',
+      whyRecommended: 'Saved job description has no linked cover letter or gap check yet.',
       actionLabel: 'Open Job Assistant',
       actionPath: `/career/assistant?applicationId=${job.id}`,
     });
@@ -201,9 +371,10 @@ export function generateCareerRecommendations({
     recommendations.push({
       id: 'follow-up-reminders',
       priority: 'high',
-      category: 'application',
+      category: 'next_steps',
       title: `${dueFollowUps.length} application follow-up${dueFollowUps.length > 1 ? 's' : ''} due soon`,
       description: `Follow up with ${dueFollowUps.slice(0, 2).map((a) => `${a.company} (${a.position})`).join(', ')}.`,
+      whyRecommended: 'Application follow-up date is within 48 hours.',
       actionLabel: 'View Applications',
       actionPath: '/career/jobs',
     });
@@ -220,11 +391,12 @@ export function generateCareerRecommendations({
     recommendations.push({
       id: `interview-prep-${nextIv.id}`,
       priority: 'high',
-      category: 'interview',
+      category: 'next_steps',
       title: `Upcoming ${nextIv.stage.replace(/_/g, ' ')} interview: ${nextIv.company}`,
       description: hasPrep
         ? `Review your ${nextIv.prepQuestions.length} saved prep questions and interview notes before ${new Date(nextIv.scheduledAt).toLocaleString()}.`
         : 'Generate grounded interview preparation questions and jot down your talking points.',
+      whyRecommended: 'Interview scheduled within the next 72 hours.',
       actionLabel: 'Prepare for Interview',
       actionPath: '/career/interviews',
     });
@@ -234,9 +406,10 @@ export function generateCareerRecommendations({
     recommendations.push({
       id: 'first-cover-letter',
       priority: 'low',
-      category: 'cover_letter',
+      category: 'next_steps',
       title: 'Draft your first job-specific cover letter',
       description: 'Use the Job & Career Assistant to generate a cover letter strictly from your verified resume and target job.',
+      whyRecommended: 'You have active applications without a saved cover letter.',
       actionLabel: 'Go to Assistant',
       actionPath: '/career/assistant',
     });
@@ -246,15 +419,19 @@ export function generateCareerRecommendations({
     recommendations.push({
       id: 'upload-supporting-docs',
       priority: 'low',
-      category: 'documents',
+      category: 'next_steps',
       title: 'Store supporting career documents safely',
       description: 'Organize certificates, transcripts, or portfolio PDFs in private folders alongside your resumes.',
+      whyRecommended: 'Career Document Vault has no uploaded supporting files yet.',
       actionLabel: 'Open Documents',
       actionPath: '/career/documents',
     });
   }
 
-  return recommendations.slice(0, 6);
+  const priorityRank = { high: 0, medium: 1, low: 2 };
+  return recommendations
+    .sort((a, b) => (priorityRank[a.priority] ?? 3) - (priorityRank[b.priority] ?? 3))
+    .slice(0, 10);
 }
 
 const interviewPrepOutputSchema = z.object({

@@ -366,11 +366,14 @@ const coverLetterOutputSchema = z.object({
 export async function generateSummary(userProfile, { chatRunner = chatWithUsage } = {}) {
   const safeContext = summarizeResumeContextForPrompt(userProfile);
   const tone = String(userProfile?.tone || 'executive').slice(0, 40);
-  const targetRole = String(userProfile?.targetRole || userProfile?.headline || '').slice(0, 150);
+  const targetRole = String(
+    userProfile?.targetRole || userProfile?.primaryTargetRole || userProfile?.headline || ''
+  ).slice(0, 150);
 
   const prompt = `Create a crisp 2-4 sentence professional resume summary tailored to this candidate's actual background.
 Strict rules:
-- Use ONLY facts present in <USER_PROFILE>. NEVER invent companies, years of experience, degrees, tools, or metrics not provided.
+- Use ONLY facts present in <USER_PROFILE>. NEVER invent companies, years of experience, degrees, certifications, tools, assessment results, or metrics not provided.
+- Keep verified assessment passes clearly distinct from paid work experience; never claim professional experience solely from passing a skill assessment.
 - Avoid first-person pronouns ("I", "my", "me").
 - Tone: ${tone}. ${targetRole ? `Target role: ${targetRole}.` : ''}
 
@@ -424,7 +427,8 @@ export async function improveContent(
   const prompt = `${instruction}
 
 Strict rules:
-- NEVER fabricate employers, tools, degrees, or numerical metrics not in the original text.
+- NEVER fabricate employers, achievements, education, certifications, assessment results, or numerical metrics not in the original text.
+- NEVER claim work experience solely because a skill assessment was passed.
 - Preserve factual accuracy completely.
 - For experience bullets, return one bullet per line without markdown bullets or numbering prefixes.
 
@@ -455,17 +459,29 @@ Return ONLY a valid JSON object with keys:
 
 export async function suggestSkills(
   resumeData,
-  { targetRole = '', jobDescription = '', chatRunner = chatWithUsage } = {}
+  { targetRole = '', jobDescription = '', skillEvidence = null, careerContext = null, chatRunner = chatWithUsage } = {}
 ) {
   const normalized = normalizeResumePayload(resumeData);
   const existingSkills = normalized.skills.flatMap((g) => g.items || []).filter(Boolean);
-  const snapshot = summarizeResumeContextForPrompt(normalized);
+  const enrichedContext = {
+    ...normalized,
+    ...(careerContext || {}),
+    ...(skillEvidence ? { skillEvidence } : {}),
+  };
+  const snapshot = summarizeResumeContextForPrompt(enrichedContext);
 
-  const prompt = `Suggest relevant, ATS-recognized skills for this candidate based on their actual projects/experience and target role.
+  const assessedNotOnResume = (skillEvidence?.assessed || [])
+    .filter((s) => !existingSkills.some((e) => e.toLowerCase() === s.name.toLowerCase()))
+    .map((s) => `${s.name} (${s.bestScorePercent ?? 'passed'}%)`);
+  const expSupported = (skillEvidence?.experienceSupported || []).map((s) => s.name);
+  const projSupported = (skillEvidence?.projectSupported || []).map((s) => s.name);
+
+  const prompt = `Suggest relevant, ATS-recognized skills for this candidate based on their actual projects, experience, verified assessments, and target role.
 Strict rules:
 - Do NOT suggest skills already listed in Existing Skills: ${existingSkills.join(', ') || 'None'}.
-- Prioritize skills clearly supported by the candidate's experience/projects OR explicitly requested in the target job description (so the user can review and confirm only the ones they actually have).
-- Return 2-3 clean categories (e.g., "Technical Skills", "Tools & Platforms", "Domain & Soft Skills").
+- Prioritize skills already backed by Assessed Skills (${assessedNotOnResume.join(', ') || 'None'}), Experience-Supported Skills (${expSupported.join(', ') || 'None'}), or Project-Supported Skills (${projSupported.join(', ') || 'None'}), followed by target job description gaps (only so the user can review and confirm skills they genuinely possess).
+- Keep assessment verification distinct from work experience; in "reason", clearly state the supporting source (e.g. "Verified via Skill Assessment", "Used in Project X", or "Requested in JD — confirm only if proficient").
+- Return 2-3 clean categories (e.g., "Verified & Assessed", "Project & Experience Tools", "Job Target Gaps").
 
 <CANDIDATE_RESUME>
 ${snapshot}
@@ -477,7 +493,7 @@ Return ONLY a valid JSON object with keys:
 - "groups": [{ "category": string, "skills": [{ "name": string, "reason": string }] }]
 - "note": string`;
 
-  const result = await chatRunner([{ role: 'user', content: prompt }], normalized, {
+  const result = await chatRunner([{ role: 'user', content: prompt }], enrichedContext, {
     jsonMode: true,
     maxTokens: 850,
     temperature: 0.4,
@@ -494,15 +510,26 @@ Return ONLY a valid JSON object with keys:
 export async function analyzeATS(
   resumeData,
   jobDescription = '',
-  { chatRunner = chatWithUsage } = {}
+  { skillEvidence = null, careerContext = null, chatRunner = chatWithUsage } = {}
 ) {
   const normalized = normalizeResumePayload(resumeData);
-  const baseline = analyzeResumeDeterministic(normalized, jobDescription);
-  const snapshot = summarizeResumeContextForPrompt(normalized);
+  const baseline = analyzeResumeDeterministic(normalized, jobDescription, { skillEvidence });
+  const enrichedContext = {
+    ...normalized,
+    ...(careerContext || {}),
+    ...(skillEvidence ? { skillEvidence } : {}),
+  };
+  const snapshot = summarizeResumeContextForPrompt(enrichedContext);
 
-  const prompt = `Analyze this resume for ATS compatibility, readability, formatting/section quality${jobDescription ? ', and alignment with the target job description' : ''}.
-Use the deterministic baseline diagnostics below as factual grounding (structureScore=${baseline.structureScore}, readabilityScore=${baseline.readabilityScore}${baseline.keywordMatchScore !== null ? `, keywordMatchScore=${baseline.keywordMatchScore}` : ''}).
-NEVER invent skills or experience not in the resume.
+  const prompt = `Analyze this resume for ATS compatibility, readability, section completeness, formatting compatibility${jobDescription ? ', and alignment with the target job description' : ''}.
+Use the deterministic baseline diagnostics below as factual grounding:
+- structureScore=${baseline.structureScore}
+- sectionCompletenessScore=${baseline.sectionCompletenessScore}
+- formattingScore=${baseline.formattingScore}
+- readabilityScore=${baseline.readabilityScore}
+- keywordRelevanceScore=${baseline.keywordRelevanceScore}
+${baseline.keywordMatchScore !== null ? `- keywordMatchScore=${baseline.keywordMatchScore} (${baseline.keywordCoverage.matchedCount}/${baseline.keywordCoverage.totalCount} JD keywords)` : ''}
+NEVER invent achievements, work experience, education, certifications, or assessment results. Do not claim assessment passes equal work experience or guarantee ATS passage.
 
 <CANDIDATE_RESUME>
 ${snapshot}
@@ -518,7 +545,7 @@ Return ONLY a valid JSON object with keys:
 - "suggestions": [{ "priority": "high"|"medium"|"low", "title": string, "reason": string, "action": string }]
 - "scoreExplanation": string (clear explanation of the score and biggest levers to raise it)`;
 
-  const result = await chatRunner([{ role: 'user', content: prompt }], normalized, {
+  const result = await chatRunner([{ role: 'user', content: prompt }], enrichedContext, {
     jsonMode: true,
     maxTokens: 1100,
     temperature: 0.3,
@@ -557,14 +584,25 @@ Return ONLY a valid JSON object with keys:
     atsScore: Math.min(100, Math.max(0, blendedAts)),
     readabilityScore: Math.min(100, Math.max(0, blendedReadability)),
     structureScore: baseline.structureScore,
+    sectionCompletenessScore: baseline.sectionCompletenessScore,
+    formattingScore: baseline.formattingScore,
+    keywordRelevanceScore: baseline.keywordRelevanceScore,
     keywordMatchScore: baseline.keywordMatchScore,
     breakdown: baseline.breakdown,
+    criteriaBreakdown: baseline.criteriaBreakdown,
+    readabilityMetrics: baseline.readabilityMetrics,
     matchedKeywords: mergedMatched,
     missingKeywords: mergedMissing,
+    assessedNotOnResumeMatches: baseline.assessedNotOnResumeMatches,
+    relevantProjects: baseline.relevantProjects,
+    relevantExperience: baseline.relevantExperience,
+    keywordCoverage: baseline.keywordCoverage,
+    missingInformation: baseline.missingInformation,
     formattingIssues: mergedFormatting.slice(0, 10),
     sectionIssues: baseline.sectionIssues,
     suggestions: mergedSuggestions.slice(0, 8),
     scoreExplanation: aiParsed.scoreExplanation || baseline.scoreExplanation,
+    disclaimer: baseline.disclaimer,
     _meta: { model: result.model, usage: result.usage },
   };
 }
@@ -572,10 +610,15 @@ Return ONLY a valid JSON object with keys:
 export async function tailorResumeToJob(
   resumeData,
   jobDescription,
-  { targetRole = '', chatRunner = chatWithUsage } = {}
+  { targetRole = '', skillEvidence = null, careerContext = null, chatRunner = chatWithUsage } = {}
 ) {
   const normalized = normalizeResumePayload(resumeData);
-  const baseline = analyzeResumeDeterministic(normalized, jobDescription);
+  const baseline = analyzeResumeDeterministic(normalized, jobDescription, { skillEvidence, targetRole });
+  const enrichedContext = {
+    ...normalized,
+    ...(careerContext || {}),
+    ...(skillEvidence ? { skillEvidence } : {}),
+  };
 
   const experienceBlock = (normalized.experience || []).slice(0, 6).map((e, idx) => ({
     index: idx,
@@ -592,18 +635,24 @@ export async function tailorResumeToJob(
     bullets: p.bullets || [],
   }));
 
+  const assessedNotes = (skillEvidence?.assessed || [])
+    .map((s) => `${s.name} (${s.bestScorePercent ?? 'passed'}%, ${s.proficiencyBand || 'assessed'})`)
+    .join(', ');
+
   const prompt = `You are tailoring a candidate's resume to a specific job description for user review.
 Strict integrity rules:
-1. NEVER invent employers, degrees, certifications, project ownership, or fake metrics.
-2. Only suggest rewrites of existing summary, experience entries (referencing exact targetIndex), project entries (referencing exact targetIndex), or candidate-supported skills.
-3. For "skills" suggestions, only propose skills from the JD that align with the candidate's domain or mark them clearly so the user only approves skills they truly know.
-4. Keep "originalText" accurate to the provided resume text.
+1. NEVER invent achievements, work experience, employers, degrees, certifications, project ownership, assessment results, or fake metrics.
+2. NEVER treat an assessment pass as work experience; keep assessed skills distinct from work history.
+3. Only suggest rewrites of existing summary, experience entries (referencing exact targetIndex), project entries (referencing exact targetIndex), or candidate-supported skills.
+4. For "skills" suggestions, prioritize verified Assessed Skills not yet on the resume or JD keywords the candidate truly knows.
+5. Keep "originalText" accurate to the provided resume text.
 
 <CANDIDATE_RESUME>
 Summary: ${normalized.summary.content || '(empty)'}
 Experience: ${JSON.stringify(experienceBlock)}
 Projects: ${JSON.stringify(projectBlock)}
 Existing Skills: ${JSON.stringify(normalized.skills.map((g) => ({ category: g.category, items: g.items })))}
+Verified Assessed Skills (quiz proficiency only): ${assessedNotes || 'None'}
 </CANDIDATE_RESUME>
 
 ${targetRole ? `Target Role Hint: ${String(targetRole).slice(0, 150)}` : ''}
@@ -617,7 +666,7 @@ Return ONLY a valid JSON object with keys:
 - "missingKeywords": string[]
 - "suggestedChanges": [{ "id": string, "targetSection": "summary"|"experience"|"projects"|"skills", "targetIndex": number|null, "label": string, "originalText": string, "suggestedText": string, "suggestedItems": string[] (optional for skills), "reason": string }]`;
 
-  const result = await chatRunner([{ role: 'user', content: prompt }], normalized, {
+  const result = await chatRunner([{ role: 'user', content: prompt }], enrichedContext, {
     jsonMode: true,
     maxTokens: 1400,
     temperature: 0.35,
@@ -634,6 +683,12 @@ Return ONLY a valid JSON object with keys:
     ...parsed,
     missingKeywords,
     baselineMatchScore: baseline.keywordMatchScore,
+    keywordCoverage: baseline.keywordCoverage,
+    relevantProjects: baseline.relevantProjects,
+    relevantExperience: baseline.relevantExperience,
+    assessedNotOnResumeMatches: baseline.assessedNotOnResumeMatches,
+    missingInformation: baseline.missingInformation,
+    disclaimer: baseline.disclaimer,
     _meta: { model: result.model, usage: result.usage },
   };
 }
@@ -647,19 +702,27 @@ export async function generateCoverLetter(
     hiringManager = '',
     tone = 'professional',
     additionalNotes = '',
+    skillEvidence = null,
+    careerContext = null,
     chatRunner = chatWithUsage,
   } = {}
 ) {
   const normalized = normalizeResumePayload(resumeData);
-  const snapshot = summarizeResumeContextForPrompt(normalized);
+  const enrichedContext = {
+    ...normalized,
+    ...(careerContext || {}),
+    ...(skillEvidence ? { skillEvidence } : {}),
+  };
+  const snapshot = summarizeResumeContextForPrompt(enrichedContext);
   const candidateName = normalized.basics?.fullName || 'Candidate';
 
   const prompt = `Write a tailored, authentic cover letter grounded strictly in the candidate's actual resume.
 Strict rules:
-- Use ONLY real experiences, projects, skills, and education from <CANDIDATE_RESUME>. NEVER invent past employers, awards, or fake metrics.
+- Use ONLY real experiences, projects, skills, and education from <CANDIDATE_RESUME>. NEVER invent past employers, awards, assessment results, or fake metrics.
+- Never claim a skill assessment pass equals paid work experience.
 - Tone: ${tone}.
 - Length: 250–380 words across 3–4 crisp paragraphs in "body".
-- Explain clearly why the candidate's real experience fits the role/company.
+- Explain clearly why the candidate's real experience fits the role/company without guaranteeing outcomes.
 
 <CANDIDATE_RESUME>
 ${snapshot}
@@ -678,7 +741,7 @@ Return ONLY a valid JSON object with keys:
 - "signOff": string (e.g., "Sincerely,\\n${candidateName}")
 - "highlightsUsed": string[] (2-5 actual resume highlights referenced in the letter)`;
 
-  const result = await chatRunner([{ role: 'user', content: prompt }], normalized, {
+  const result = await chatRunner([{ role: 'user', content: prompt }], enrichedContext, {
     jsonMode: true,
     maxTokens: 1100,
     temperature: 0.5,
