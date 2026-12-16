@@ -1,0 +1,396 @@
+name: Backend CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-tests:
+    name: Syntax, Validation & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NODE_ENV: test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Validate JavaScript syntax across all source files
+        id: syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          failed=0
+          while IFS= read -r -d '' file; do
+            if ! node --check "$file"; then
+              echo "::error file=${file}::JavaScript syntax check failed for ${file}"
+              failed=$((failed + 1))
+            fi
+            count=$((count + 1))
+          done < <(find . -name '*.js' -not -path './node_modules/*' -print0)
+          echo "Checked syntax of ${count} JavaScript files (failures: ${failed})."
+          if [ "$failed" -gt 0 ]; then
+            exit 1
+          fi
+
+      - name: Validate assessment seed SQL consistency and env validation guard
+        id: validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import os from 'node:os';
+          import path from 'node:path';
+          import assert from 'node:assert/strict';
+          import { spawnSync } from 'node:child_process';
+          import { pathToFileURL } from 'node:url';
+          import { buildSeedSql } from './scripts/seedAssessments.js';
+
+          const generated = buildSeedSql();
+          const committed = fs.readFileSync('./migrations/011_seed_skill_catalog_and_questions.sql', 'utf8');
+          assert.equal(
+            generated,
+            committed,
+            'migrations/011_seed_skill_catalog_and_questions.sql is out of sync with scripts/seedAssessments.js'
+          );
+          console.log('Verified scripts/seedAssessments.js matches migrations/011_seed_skill_catalog_and_questions.sql');
+
+          const envModUrl = pathToFileURL(path.resolve('./config/env.js')).href;
+
+          const missingCheck = spawnSync(
+            process.execPath,
+            ['--input-type=module', '-e', `import(${JSON.stringify(envModUrl)}).then((m) => m.validateRequired());`],
+            {
+              cwd: os.tmpdir(),
+              env: { PATH: process.env.PATH, NODE_ENV: 'test' },
+              encoding: 'utf8',
+            }
+          );
+          assert.notEqual(missingCheck.status, 0, 'validateRequired must fail when required env vars are absent');
+
+          const validCheck = spawnSync(
+            process.execPath,
+            [
+              '--input-type=module',
+              '-e',
+              `import(${JSON.stringify(envModUrl)}).then((m) => { m.validateRequired(); console.log('env validation ok'); });`,
+            ],
+            {
+              cwd: os.tmpdir(),
+              env: {
+                PATH: process.env.PATH,
+                NODE_ENV: 'test',
+                JWT_SECRET: 'ci-test-only-jwt-secret-placeholder-32-chars',
+                JWT_REFRESH_SECRET: 'ci-test-only-refresh-secret-placeholder-32ch',
+                SUPABASE_URL: 'https://ci-placeholder.supabase.invalid',
+                SUPABASE_SERVICE_ROLE_KEY: 'ci-test-only-service-role-placeholder',
+              },
+              encoding: 'utf8',
+            }
+          );
+          assert.equal(validCheck.status, 0, 'validateRequired must pass with required test placeholders');
+          console.log('Verified config/env.js required-variable validation.');
+          NODE
+
+      - name: Run backend test suite (no production secrets)
+        id: tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG_FILE="${RUNNER_TEMP}/backend-test-output.log"
+          set +e
+          npm test 2>&1 | tee "$LOG_FILE"
+          TEST_EXIT=${PIPESTATUS[0]}
+          set -e
+          if [ "$TEST_EXIT" -ne 0 ]; then
+            echo "::error::Backend test suite failed with exit code ${TEST_EXIT}. Check test logs and job summary."
+          fi
+          exit "$TEST_EXIT"
+
+      - name: Publish backend quality and test summary
+        if: always()
+        shell: bash
+        env:
+          LOG_FILE: ${{ runner.temp }}/backend-test-output.log
+          SYNTAX_OUTCOME: ${{ steps.syntax.outcome }}
+          VALIDATION_OUTCOME: ${{ steps.validation.outcome }}
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+
+          const logFile = process.env.LOG_FILE;
+          const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+          const raw = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
+          const match = (label) => {
+            const m = raw.match(new RegExp(`^(?:#|ℹ)\\s+${label}\\s+(\\d+)`, 'm'));
+            return m ? m[1] : 'N/A';
+          };
+          const skippedLines = raw
+            .split(/\r?\n/)
+            .filter((line) => /# SKIP|﹣ /.test(line))
+            .slice(0, 10);
+          const failedLines = raw
+            .split(/\r?\n/)
+            .filter((line) => /^(?:not ok |✖ )/.test(line))
+            .slice(0, 20);
+
+          const md = [
+            '### Backend CI Summary',
+            '',
+            '| Check | Outcome |',
+            '| :--- | :--- |',
+            `| JS syntax (\`node --check\`) | ${process.env.SYNTAX_OUTCOME} |`,
+            `| Seed SQL & env validation | ${process.env.VALIDATION_OUTCOME} |`,
+            `| Backend tests (\`npm test\`) | ${process.env.TESTS_OUTCOME} |`,
+            '',
+            '| Test Metric | Count |',
+            '| :--- | ---: |',
+            `| Total tests | ${match('tests')} |`,
+            `| Passed | ${match('pass')} |`,
+            `| Failed | ${match('fail')} |`,
+            `| Skipped | ${match('skipped')} |`,
+            '',
+            ...(skippedLines.length
+              ? [
+                  '**Skipped tests (expected when external API keys are absent):**',
+                  ...skippedLines.map((l) => `- \`${l.trim()}\``),
+                  '',
+                ]
+              : []),
+            ...(failedLines.length
+              ? ['**Failures detected:**', ...failedLines.map((l) => `- \`${l.trim()}\``), '']
+              : []),
+          ].join('\n');
+
+          if (summaryPath) {
+            fs.appendFileSync(summaryPath, md + '\n');
+          }
+          NODE
+
+  postgres-migrations:
+    name: PostgreSQL Migrations Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_test
+          POSTGRES_PASSWORD: ci_test_password_only
+          POSTGRES_DB: resume_pro_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci_test -d resume_pro_ci_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure PostgreSQL client is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends postgresql-client
+          fi
+          psql --version
+
+      - name: Apply numbered SQL migrations against isolated test PostgreSQL
+        id: migrations
+        shell: bash
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: ci_test
+          PGPASSWORD: ci_test_password_only
+          PGDATABASE: resume_pro_ci_test
+        run: |
+          set -euo pipefail
+
+          # Create Supabase-compatible roles and auth helper stubs inside the ephemeral CI container only.
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+              CREATE ROLE anon NOLOGIN;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+              CREATE ROLE authenticated NOLOGIN;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+              CREATE ROLE service_role NOLOGIN;
+            END IF;
+          END
+          $$;
+
+          CREATE SCHEMA IF NOT EXISTS auth;
+
+          CREATE OR REPLACE FUNCTION auth.uid()
+          RETURNS uuid
+          LANGUAGE sql
+          STABLE
+          AS $$
+            SELECT NULL::uuid;
+          $$;
+
+          CREATE OR REPLACE FUNCTION auth.jwt()
+          RETURNS jsonb
+          LANGUAGE sql
+          STABLE
+          AS $$
+            SELECT '{}'::jsonb;
+          $$;
+          SQL
+
+          APPLIED=0
+          while IFS= read -r migration; do
+            echo "Applying ${migration}..."
+            if ! psql -v ON_ERROR_STOP=1 -f "$migration" >/dev/null; then
+              echo "::error file=${migration}::SQL migration failed: ${migration}"
+              exit 1
+            fi
+            APPLIED=$((APPLIED + 1))
+          done < <(LC_ALL=C printf '%s\n' migrations/[0-9][0-9][0-9]_*.sql | LC_ALL=C sort)
+
+          if [ "$APPLIED" -lt 1 ]; then
+            echo "::error::No numbered SQL migration files matched migrations/[0-9][0-9][0-9]_*.sql"
+            exit 1
+          fi
+
+          echo "Successfully applied ${APPLIED} numbered migrations to isolated CI PostgreSQL."
+
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            v_cats INTEGER;
+            v_skills INTEGER;
+            v_topics INTEGER;
+            v_questions INTEGER;
+          BEGIN
+            SELECT COUNT(*) INTO v_cats FROM public.skill_categories;
+            SELECT COUNT(*) INTO v_skills FROM public.skill_catalog;
+            SELECT COUNT(*) INTO v_topics FROM public.skill_topics;
+            SELECT COUNT(*) INTO v_questions FROM public.assessment_questions;
+
+            IF v_cats < 1 OR v_skills < 1 OR v_topics < 1 OR v_questions < 1 THEN
+              RAISE EXCEPTION 'Seed verification failed: categories=%, skills=%, topics=%, questions=%',
+                v_cats, v_skills, v_topics, v_questions;
+            END IF;
+
+            RAISE NOTICE 'Verified seeded catalog in CI Postgres: % categories, % skills, % topics, % questions',
+              v_cats, v_skills, v_topics, v_questions;
+          END
+          $$;
+          SQL
+
+      - name: Publish migration check summary
+        if: always()
+        shell: bash
+        env:
+          MIGRATIONS_OUTCOME: ${{ steps.migrations.outcome }}
+        run: |
+          {
+            echo "### Isolated PostgreSQL 16 Migration Verification"
+            echo "- Outcome: \`${MIGRATIONS_OUTCOME}\`"
+            echo "- Applied numbered migrations (\`migrations/001..012\`) against an ephemeral \`postgres:16-alpine\` test container."
+            echo "- Zero production credentials or production databases were used."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dependency-audit:
+    name: Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Run dependency vulnerability audit and report findings
+        shell: bash
+        env:
+          PROD_JSON: ${{ runner.temp }}/audit-prod.json
+          ALL_JSON: ${{ runner.temp }}/audit-all.json
+        run: |
+          set -euo pipefail
+          npm audit --omit=dev --json > "$PROD_JSON" || true
+          npm audit --json > "$ALL_JSON" || true
+
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+
+          const readJson = (p) => {
+            try {
+              return JSON.parse(fs.readFileSync(p, 'utf8'));
+            } catch {
+              return {};
+            }
+          };
+
+          const prod = readJson(process.env.PROD_JSON);
+          const all = readJson(process.env.ALL_JSON);
+          const pm = prod.metadata?.vulnerabilities || {};
+          const am = all.metadata?.vulnerabilities || {};
+          const prodVulns = Object.entries(prod.vulnerabilities || {})
+            .filter(([, v]) => v.severity === 'critical' || v.severity === 'high')
+            .map(([name, v]) => `- \`${name}\` (${v.severity})`);
+
+          const summary = [
+            '### Backend Dependency Vulnerability Audit',
+            '',
+            '| Scope | Critical | High | Moderate | Low | Total |',
+            '| :--- | ---: | ---: | ---: | ---: | ---: |',
+            `| Runtime (\`--omit=dev\`) | ${pm.critical ?? 'N/A'} | ${pm.high ?? 'N/A'} | ${pm.moderate ?? 'N/A'} | ${pm.low ?? 'N/A'} | ${pm.total ?? 'N/A'} |`,
+            `| All dependencies | ${am.critical ?? 'N/A'} | ${am.high ?? 'N/A'} | ${am.moderate ?? 'N/A'} | ${am.low ?? 'N/A'} | ${am.total ?? 'N/A'} |`,
+            '',
+            ...(prodVulns.length
+              ? ['**High/Critical runtime packages:**', ...prodVulns, '']
+              : ['No High or Critical runtime vulnerabilities detected.', '']),
+          ].join('\n');
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
+          }
+          NODE
+
+          echo "Running strict runtime vulnerability gate (high/critical)..."
+          if ! npm audit --omit=dev --audit-level=high; then
+            echo "::error::Runtime dependency audit detected High or Critical vulnerabilities. Track remediation in the controlled dependency upgrade task."
+            exit 1
+          fi
