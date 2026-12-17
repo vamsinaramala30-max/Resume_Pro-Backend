@@ -50,6 +50,11 @@ app.use(
   cors({
     origin: (origin, callback) => {
       if (isOriginAllowed(origin)) return callback(null, true);
+      logEvent({
+        level: 'warn',
+        message: 'CORS blocked request origin',
+        extra: { origin: String(origin || '').slice(0, 120) },
+      });
       return callback(new Error(`CORS policy blocked origin: ${origin}`));
     },
     credentials: true,

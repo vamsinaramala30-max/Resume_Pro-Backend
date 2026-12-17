@@ -37,6 +37,8 @@ const KNOWN_MULTIWORD_TERMS = [
   'project management', 'stakeholder management', 'user research', 'ui/ux', 'figma',
   'design systems', 'seo', 'google analytics', 'power bi', 'tableau', 'sql', 'nosql',
   'oauth', 'jwt', 'security', 'performance optimization', 'accessibility', 'wcag',
+  'spring boot', 'fastapi', 'scikit-learn', 'pytorch', 'tensorflow',
+  'data visualization', 'financial modeling', 'business analysis', 'redis', 'kafka',
 ];
 
 const ACTION_VERB_REGEX = /^(accelerated|achieved|architected|automated|built|championed|collaborated|created|decreased|delivered|designed|developed|directed|drove|engineered|established|executed|expanded|generated|implemented|improved|increased|initiated|launched|led|managed|mentored|migrated|modernized|optimized|orchestrated|owned|pioneered|reduced|refactored|scaled|shipped|simplified|spearheaded|streamlined|transformed)/i;
@@ -50,21 +52,51 @@ function countWords(text) {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
-export function flattenResumeText(resumeData) {
+export function flattenResumeText(resumeData, { includeHidden = false } = {}) {
   const data = normalizeResumePayload(resumeData);
+  const hidden = includeHidden ? new Set() : new Set(data.meta?.hiddenSections || []);
+  const customSections = (data.customSections || []).filter((s) => !hidden.has(`custom:${s.id}`));
   const parts = [
     data.basics.fullName,
     data.basics.headline,
     data.basics.location,
-    data.summary.content,
-    ...(data.experience || []).flatMap((e) => [e.role, e.company, e.summary, ...(e.bullets || [])]),
-    ...(data.projects || []).flatMap((p) => [p.name, p.role, ...(p.techStack || []), p.description, ...(p.bullets || [])]),
-    ...(data.education || []).flatMap((ed) => [ed.degree, ed.fieldOfStudy, ed.institution, ed.coursework, ...(ed.highlights || [])]),
-    ...(data.skills || []).flatMap((g) => [g.category, ...(g.items || [])]),
-    ...(data.certifications || []).flatMap((c) => [c.name, c.issuer]),
-    ...(data.achievements || []).flatMap((a) => [a.title, a.issuer, a.description]),
-    ...(data.languages || []).map((l) => `${l.language} ${l.proficiency}`),
-    ...(data.customSections || []).flatMap((s) => [
+    hidden.has('summary') ? '' : data.summary.content,
+    ...(hidden.has('experience')
+      ? []
+      : (data.experience || []).flatMap((e) => [
+          e.role,
+          e.company,
+          e.summary,
+          ...(e.bullets || []),
+          ...(e.achievements || []),
+        ])),
+    ...(hidden.has('projects')
+      ? []
+      : (data.projects || []).flatMap((p) => [
+          p.name,
+          p.role,
+          ...(p.techStack || []),
+          p.description,
+          ...(p.bullets || []),
+        ])),
+    ...(hidden.has('education')
+      ? []
+      : (data.education || []).flatMap((ed) => [
+          ed.degree,
+          ed.fieldOfStudy,
+          ed.institution,
+          ed.coursework,
+          ...(ed.highlights || []),
+        ])),
+    ...(hidden.has('skills') ? [] : (data.skills || []).flatMap((g) => (g.items?.length ? [g.category, ...(g.items || [])] : []))),
+    ...(hidden.has('certifications') ? [] : (data.certifications || []).flatMap((c) => [c.name, c.issuer])),
+    ...(hidden.has('achievements')
+      ? []
+      : (data.achievements || []).flatMap((a) => [a.title, a.issuer, a.description])),
+    ...(hidden.has('languages')
+      ? []
+      : (data.languages || []).map((l) => `${l.language} ${l.proficiency}`)),
+    ...customSections.flatMap((s) => [
       s.title,
       ...(s.items || []).flatMap((it) => [it.title, it.subtitle, it.description, ...(it.bullets || [])]),
     ]),
@@ -85,7 +117,7 @@ export function extractJobKeywords(jobDescription) {
     const regex = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
     if (regex.test(lower) && !seenLower.has(term)) {
       seenLower.add(term);
-      found.push(term.replace(/\b\w/g, (c) => (term.includes('.') || term === 'sql' || term === 'aws' || term === 'gcp' || term === 'seo' || term === 'jwt' || term === 'wcag' || term === 'ui/ux' || term === 'ci/cd' ? c.toUpperCase() : c.toUpperCase())));
+      found.push(term);
     }
   }
 
@@ -146,12 +178,26 @@ export function extractJobKeywords(jobDescription) {
       'tailwind css': 'Tailwind CSS',
       'github actions': 'GitHub Actions',
       'power bi': 'Power BI',
+      'spring boot': 'Spring Boot',
+      'fastapi': 'FastAPI',
+      'scikit-learn': 'scikit-learn',
+      'pytorch': 'PyTorch',
+      'tensorflow': 'TensorFlow',
     };
     const key = k.toLowerCase();
     normalizedKnown.push(mapSpecial[key] || k.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()));
   }
 
-  return Array.from(new Set([...normalizedKnown, ...extra])).slice(0, 24);
+  const deduped = [];
+  const dedupeSeen = new Set();
+  for (const label of [...normalizedKnown, ...extra]) {
+    const k = String(label || '').trim().toLowerCase();
+    if (!k || dedupeSeen.has(k)) continue;
+    dedupeSeen.add(k);
+    deduped.push(label);
+    if (deduped.length >= 24) break;
+  }
+  return deduped;
 }
 
 export function analyzeResumeDeterministic(resumeData, jobDescription = '', options = {}) {
@@ -200,11 +246,11 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
   let summaryPts = 0;
   if (hidden.has('summary')) {
     sectionIssues.push({ section: 'summary', status: 'warning', message: 'Summary section is currently hidden.', fix: 'Unhide Summary in the Order tab for recruiter context.' });
-  } else if (summaryWords >= 25 && summaryWords <= 110) {
+  } else if (summaryWords >= 20 && summaryWords <= 110) {
     summaryPts = 15;
   } else if (summaryWords >= 12) {
     summaryPts = 10;
-    sectionIssues.push({ section: 'summary', status: 'warning', message: `Summary is ${summaryWords} words (aim for 25–90 words).`, fix: 'Expand slightly with your core domain, years of experience, and impact.' });
+    sectionIssues.push({ section: 'summary', status: 'warning', message: `Summary is ${summaryWords} words (aim for 20–90 words).`, fix: 'Expand slightly with your core domain, years of experience, and impact.' });
   } else if (summaryWords > 0) {
     summaryPts = 5;
     sectionIssues.push({ section: 'summary', status: 'warning', message: 'Professional summary is too brief.', fix: 'Write 2–4 concise sentences summarizing your experience and strengths.' });
@@ -222,19 +268,23 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
     });
   }
 
-  // 3. Experience (30 pts)
+  // 3. Experience (25 pts for experienced; entry-level weighting shifts to Projects/Education when 0 experience)
   let expPts = 0;
-  const expEntries = data.experience || [];
+  const expEntries = hidden.has('experience') ? [] : (data.experience || []);
   const allExpBullets = expEntries.flatMap((e) => e.bullets || []).filter(Boolean);
-  const allExpText = expEntries.flatMap((e) => [e.summary, ...(e.bullets || [])]).filter(Boolean);
+  const allExpText = expEntries.flatMap((e) => [e.summary, ...(e.bullets || []), ...(e.achievements || [])]).filter(Boolean);
+  const isEntryLevelMode =
+    !hidden.has('experience') &&
+    expEntries.length === 0 &&
+    ((!hidden.has('projects') && data.projects.length > 0) || (!hidden.has('education') && data.education.length > 0));
 
   if (hidden.has('experience')) {
     sectionIssues.push({ section: 'experience', status: 'warning', message: 'Experience section is hidden.', fix: 'Unhide Experience in the Order tab.' });
   } else if (expEntries.length > 0) {
-    expPts += 10;
-    if (allExpBullets.length >= 4) expPts += 8;
+    expPts += 9;
+    if (allExpBullets.length >= 4) expPts += 6;
     else if (allExpBullets.length >= 1) {
-      expPts += 4;
+      expPts += 3;
       sectionIssues.push({ section: 'experience', status: 'warning', message: 'Few experience bullet points found.', fix: 'Aim for 3–5 achievement bullets per role.' });
     } else {
       sectionIssues.push({ section: 'experience', status: 'warning', message: 'Work experience entries lack bullet points.', fix: 'Add action-oriented bullet points describing your impact.' });
@@ -242,7 +292,7 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
 
     const actionBulletCount = allExpBullets.filter((b) => ACTION_VERB_REGEX.test(b.trim())).length;
     if (allExpBullets.length > 0 && actionBulletCount / allExpBullets.length >= 0.5) {
-      expPts += 6;
+      expPts += 5;
     } else if (allExpBullets.length > 0) {
       expPts += 2;
       formattingIssues.push({
@@ -254,7 +304,7 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
     }
 
     const metricBullets = allExpText.filter((t) => METRIC_REGEX.test(t)).length;
-    if (metricBullets >= 2) expPts += 6;
+    if (metricBullets >= 2) expPts += 5;
     else if (metricBullets === 1) expPts += 3;
     else {
       sectionIssues.push({ section: 'experience', status: 'warning', message: 'No quantifiable metrics detected in experience.', fix: 'Add measurable outcomes (%, $, time saved, scale) where true.' });
@@ -272,26 +322,48 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
       });
     }
   } else {
-    missingInformation.push({ section: 'experience', field: 'entries', severity: 'high', message: 'No work experience entries listed' });
-    sectionIssues.push({ section: 'experience', status: 'missing', message: 'No work experience entries listed.', fix: 'Add full-time roles, internships, or relevant freelance experience.' });
+    missingInformation.push({ section: 'experience', field: 'entries', severity: isEntryLevelMode ? 'low' : 'high', message: 'No work experience entries listed' });
+    sectionIssues.push({
+      section: 'experience',
+      status: isEntryLevelMode ? 'warning' : 'missing',
+      message: isEntryLevelMode
+        ? 'No formal work experience listed; Projects and Education weighted for entry-level readiness.'
+        : 'No work experience entries listed.',
+      fix: 'Add full-time roles, internships, or relevant freelance experience when available.',
+    });
   }
 
-  // 4. Projects (15 pts)
+  // 4. Projects (15 pts standard, up to 30 pts in entry-level mode)
+  const visibleProjects = hidden.has('projects') ? [] : (data.projects || []);
+  const projBullets = visibleProjects.flatMap((p) => p.bullets || []).filter(Boolean);
+  const projText = visibleProjects.flatMap((p) => [p.description, ...(p.bullets || [])]).filter(Boolean);
   let projPts = 0;
   if (!hidden.has('projects')) {
-    if (data.projects.length >= 2) projPts = 15;
-    else if (data.projects.length === 1) projPts = 9;
+    if (visibleProjects.length >= 2) projPts = 15;
+    else if (visibleProjects.length === 1) projPts = 9;
     else {
       missingInformation.push({ section: 'projects', field: 'entries', severity: 'medium', message: 'No practical projects documented' });
       sectionIssues.push({ section: 'projects', status: 'warning', message: 'No projects listed.', fix: 'Add 1–3 relevant projects with tech stack and outcomes.' });
     }
+    if (isEntryLevelMode && visibleProjects.length > 0) {
+      if (projBullets.length >= 2 || projText.length >= 2) projPts += 7;
+      else if (projBullets.length >= 1 || projText.length >= 1) projPts += 4;
+      if (visibleProjects.some((p) => (p.techStack || []).length >= 2)) projPts += 4;
+      if (projText.some((t) => METRIC_REGEX.test(t))) projPts += 4;
+      projPts = Math.min(30, projPts);
+    }
   }
 
-  // 5. Education (10 pts)
+  // 5. Education (10 pts standard, up to 15 pts in entry-level mode)
+  const visibleEducation = hidden.has('education') ? [] : (data.education || []);
   let eduPts = 0;
-  if (!hidden.has('education') && data.education.length > 0) {
+  if (!hidden.has('education') && visibleEducation.length > 0) {
     eduPts = 10;
-    const missingEduDates = data.education.some((ed) => !ed.startDate && !ed.endDate && !ed.current);
+    if (isEntryLevelMode) {
+      const hasDetails = visibleEducation.some((ed) => ed.coursework || ed.gradeValue || (ed.highlights || []).length > 0);
+      if (hasDetails) eduPts += 5;
+    }
+    const missingEduDates = visibleEducation.some((ed) => !ed.startDate && !ed.endDate && !ed.current);
     if (missingEduDates) {
       formattingDeductions += 4;
       missingInformation.push({ section: 'education', field: 'dates', severity: 'low', message: 'Education entry missing graduation or attendance dates' });
@@ -304,7 +376,7 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
   }
 
   // 6. Skills (15 pts)
-  const allListedSkills = (data.skills || []).flatMap((g) => g.items || []).filter(Boolean);
+  const allListedSkills = hidden.has('skills') ? [] : (data.skills || []).flatMap((g) => g.items || []).filter(Boolean);
   const totalSkills = allListedSkills.length;
   let skillsPts = 0;
   if (hidden.has('skills')) {
@@ -316,6 +388,11 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
     missingInformation.push({ section: 'skills', field: 'items', severity: 'high', message: 'No skills listed in Skills section' });
     sectionIssues.push({ section: 'skills', status: 'missing', message: 'No skills listed.', fix: 'Add core technical, tool, and domain skills.' });
   }
+
+  const hasExtras =
+    (!hidden.has('certifications') && (data.certifications || []).length > 0) ||
+    (!hidden.has('achievements') && (data.achievements || []).length > 0);
+  const extrasPts = hasExtras ? (isEntryLevelMode ? 10 : 5) : 0;
 
   // Formatting & Readability diagnostics
   let readabilityDeductions = 0;
@@ -385,37 +462,47 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
     });
   }
 
-  const structureScore = Math.min(100, Math.max(0, contactPts + summaryPts + expPts + projPts + eduPts + skillsPts));
+  const totalWords = countWords(fullText);
+  const effectiveBullets = allExpBullets.length > 0 ? allExpBullets : projBullets;
+  const effectiveImpactText = allExpText.length > 0 ? allExpText : projText;
+  const totalBulletsCount = effectiveBullets.length;
+  const avgBulletWords = totalBulletsCount
+    ? Math.round(effectiveBullets.reduce((sum, b) => sum + countWords(b), 0) / totalBulletsCount)
+    : 0;
+  const actionVerbBulletsCount = effectiveBullets.filter((b) => ACTION_VERB_REGEX.test(b.trim())).length;
+  const quantifiedBulletsCount = effectiveImpactText.filter((t) => METRIC_REGEX.test(t)).length;
+  const quantifiedRatioPercent = effectiveImpactText.length
+    ? Math.round((quantifiedBulletsCount / effectiveImpactText.length) * 100)
+    : 0;
+
+  const structureScore = Math.min(
+    100,
+    Math.max(0, contactPts + summaryPts + expPts + projPts + eduPts + skillsPts + extrasPts)
+  );
   const sectionCompletenessScore = Math.round(
     (([
       Boolean(data.basics.fullName && data.basics.email),
       summaryWords >= 12 && !hidden.has('summary'),
-      expEntries.length > 0 && !hidden.has('experience'),
-      data.education.length > 0 && !hidden.has('education'),
+      (expEntries.length > 0 && !hidden.has('experience')) || isEntryLevelMode,
+      visibleEducation.length > 0 && !hidden.has('education'),
       totalSkills >= 3 && !hidden.has('skills'),
-      data.projects.length > 0 && !hidden.has('projects'),
+      visibleProjects.length > 0 && !hidden.has('projects'),
     ].filter(Boolean).length) /
       6) *
       100
   );
-  const formattingScore = Math.min(100, Math.max(30, 100 - formattingDeductions));
-  const readabilityScore = Math.min(100, Math.max(25, structureScore - readabilityDeductions + (summaryWords >= 20 ? 5 : 0)));
-
-  const totalWords = countWords(fullText);
-  const totalBulletsCount = allExpBullets.length;
-  const avgBulletWords = totalBulletsCount
-    ? Math.round(allExpBullets.reduce((sum, b) => sum + countWords(b), 0) / totalBulletsCount)
-    : 0;
-  const actionVerbBulletsCount = allExpBullets.filter((b) => ACTION_VERB_REGEX.test(b.trim())).length;
-  const quantifiedBulletsCount = allExpText.filter((t) => METRIC_REGEX.test(t)).length;
-  const quantifiedRatioPercent = allExpText.length
-    ? Math.round((quantifiedBulletsCount / allExpText.length) * 100)
-    : 0;
+  const formattingScore = totalWords === 0 ? 0 : Math.min(100, Math.max(30, 100 - formattingDeductions));
+  const readabilityScore =
+    totalWords === 0
+      ? 0
+      : Math.min(100, Math.max(25, structureScore - readabilityDeductions + (summaryWords >= 20 && !hidden.has('summary') ? 5 : 0)));
 
   // Contextual skill backing ratio when no JD is supplied
   const expAndProjText = [
     ...allExpText,
-    ...(data.projects || []).flatMap((p) => [p.name, p.description, ...(p.techStack || []), ...(p.bullets || [])]),
+    ...(hidden.has('projects')
+      ? []
+      : visibleProjects.flatMap((p) => [p.name, p.description, ...(p.techStack || []), ...(p.bullets || [])])),
   ]
     .filter(Boolean)
     .join(' ');
@@ -450,7 +537,7 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
 
   const relevantProjects =
     jdKeywords.length > 0
-      ? (data.projects || [])
+      ? visibleProjects
           .map((proj) => {
             const docText = [proj.name, proj.role, proj.description, ...(proj.techStack || []), ...(proj.bullets || [])]
               .filter(Boolean)
@@ -550,8 +637,8 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
 
   const scoreExplanation =
     keywordMatchScore !== null
-      ? `Estimated score combines Structure & Completeness (${structureScore}%, weight 45%), Readability (${readabilityScore}%, weight 20%), and Job Keyword Match (${keywordMatchScore}% — ${matchedKeywords.length}/${jdKeywords.length} JD keywords found, weight 35%).`
-      : `Estimated score combines Structure & Completeness (${structureScore}%, weight 65%) and Readability & Formatting (${readabilityScore}%, weight 35%). Paste a target job description to include keyword-match scoring.`;
+      ? `Estimated score combines Structure & Completeness (${structureScore}%, weight 45%), Readability (${readabilityScore}%, weight 20%), and Job Keyword Match (${keywordMatchScore}% — ${matchedKeywords.length}/${jdKeywords.length} JD keywords found, weight 35%).${isEntryLevelMode ? ' Entry-level weighting applied (Projects & Education emphasized).' : ''}`
+      : `Estimated score combines Structure & Completeness (${structureScore}%, weight 65%) and Readability & Formatting (${readabilityScore}%, weight 35%).${isEntryLevelMode ? ' Entry-level weighting applied (Projects & Education emphasized).' : ''} Paste a target job description to include keyword-match scoring.`;
 
   const criteriaBreakdown = [
     {
@@ -560,7 +647,9 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
       score: structureScore,
       maxScore: 100,
       weightPercent: keywordMatchScore !== null ? 45 : 65,
-      explanation: `Contact (${contactPts}/15), Summary (${summaryPts}/15), Experience (${expPts}/30), Projects (${projPts}/15), Education (${eduPts}/10), Skills (${skillsPts}/15).`,
+      explanation: isEntryLevelMode
+        ? `Contact (${contactPts}/15), Summary (${summaryPts}/15), Projects (${projPts}/30), Education (${eduPts}/15), Skills (${skillsPts}/15), Extras (${extrasPts}/10).`
+        : `Contact (${contactPts}/15), Summary (${summaryPts}/15), Experience (${expPts}/25), Projects (${projPts}/15), Education (${eduPts}/10), Skills (${skillsPts}/15), Extras (${extrasPts}/5).`,
     },
     {
       id: 'completeness',
@@ -634,10 +723,11 @@ export function analyzeResumeDeterministic(resumeData, jobDescription = '', opti
       breakdown: {
         contact: { score: contactPts, max: 15 },
         summary: { score: summaryPts, max: 15 },
-        experience: { score: expPts, max: 30 },
-        projects: { score: projPts, max: 15 },
-        education: { score: eduPts, max: 10 },
+        experience: { score: expPts, max: isEntryLevelMode ? 0 : 25 },
+        projects: { score: projPts, max: isEntryLevelMode ? 30 : 15 },
+        education: { score: eduPts, max: isEntryLevelMode ? 15 : 10 },
         skills: { score: skillsPts, max: 15 },
+        extras: { score: extrasPts, max: isEntryLevelMode ? 10 : 5 },
       },
       disclaimer,
     },

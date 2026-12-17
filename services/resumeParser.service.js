@@ -5,17 +5,17 @@ import { normalizeResumePayload } from '../schemas/resume.schema.js';
 import { makeIdSafe } from './parserHelpers.js';
 
 const SECTION_PATTERNS = [
-  { key: 'summary', re: /^(professional\s+summary|executive\s+summary|summary|profile|objective|career\s+objective|about(\s+me)?)$/i },
-  { key: 'experience', re: /^(work\s+experience|professional\s+experience|experience|employment(\s+history)?|career\s+history|internships?)$/i },
-  { key: 'education', re: /^(education|academic\s+background|academic\s+qualifications|qualifications|academics)$/i },
-  { key: 'projects', re: /^(projects|key\s+projects|personal\s+projects|academic\s+projects|selected\s+projects)$/i },
-  { key: 'skills', re: /^(skills|technical\s+skills|core\s+competencies|competencies|technologies|tech\s+stack|skills\s*&\s*tools)$/i },
+  { key: 'summary', re: /^(professional\s+summary|executive\s+summary|career\s+summary|experience\s+summary|summary|profile|objective|career\s+objective|about(\s+me)?)$/i },
+  { key: 'experience', re: /^(work\s+experience|professional\s+experience|experience|employment(\s+history)?|career\s+history|work\s+history|internship\s+experience|internships?)$/i },
+  { key: 'education', re: /^(education|educational\s+background|academic\s+background|academic\s+qualifications|qualifications|academics)$/i },
+  { key: 'projects', re: /^(projects|key\s+projects|personal\s+projects|academic\s+projects|selected\s+projects|technical\s+projects)$/i },
+  { key: 'skills', re: /^(skills|technical\s+skills|core\s+skills|core\s+competencies|competencies|technologies|tech\s+stack|technical\s+proficiencies|skills\s*&\s*tools)$/i },
   { key: 'certifications', re: /^(certifications?|licenses?\s*(&|and)\s*certifications?|certificates?)$/i },
-  { key: 'achievements', re: /^(achievements?|awards?|honors?(\s*(&|and)\s*awards?)?|accomplishments?)$/i },
+  { key: 'achievements', re: /^(achievements?|awards?|honors?(\s*(&|and)\s*awards?)?|honors\s+and\s+awards|accomplishments?)$/i },
   { key: 'languages', re: /^(languages?|language\s+proficiency)$/i },
 ];
 
-const DATE_RANGE_RE = /((?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|\d{1,2}\/\d{4}|\b(?:19|20)\d{2}\b)\s*(?:[-–—to]+)\s*((?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|\d{1,2}\/\d{4}|\b(?:19|20)\d{2}\b|present|current|now)/i;
+const DATE_RANGE_RE = /((?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|\d{1,2}\/\d{4}|\b(?:19|20)\d{2}\b)\s*(?:\s+to\s+|[-–—])\s*((?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|\d{1,2}\/\d{4}|\b(?:19|20)\d{2}\b|present|current|now|till\s+date|ongoing)/i;
 const SINGLE_YEAR_RE = /\b(19|20)\d{2}\b/;
 
 export function detectDocumentType(buffer, filename = '', mimetype = '') {
@@ -62,6 +62,34 @@ export function detectDocumentType(buffer, filename = '', mimetype = '') {
   return null;
 }
 
+function decodeBasicHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+}
+
+function htmlToStructuredLines(html) {
+  const withBreaks = String(html || '')
+    .replace(/<li[^>]*>/gi, '\n- ')
+    .replace(/<\/li>/gi, '\n')
+    .replace(/<\/(?:p|h[1-6]|div|tr|blockquote|section)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:td|th)>/gi, ' | ')
+    .replace(/<[^>]+>/g, '');
+  return decodeBasicHtmlEntities(withBreaks)
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .split('\n')
+    .map((l) => l.replace(/\s*\|\s*$/, '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 export async function extractTextFromBuffer(buffer, docType) {
   if (docType === 'pdf') {
     const parser = new PDFParse({ data: buffer });
@@ -69,6 +97,7 @@ export async function extractTextFromBuffer(buffer, docType) {
       const result = await parser.getText();
       const cleaned = String(result?.text || '')
         .replace(/^\s*--\s*\d+\s+of\s+\d+\s*--\s*$/gm, '')
+        .replace(/\u00A0/g, ' ')
         .replace(/\r\n/g, '\n')
         .trim();
       return {
@@ -89,8 +118,16 @@ export async function extractTextFromBuffer(buffer, docType) {
 
   if (docType === 'docx') {
     try {
-      const result = await mammoth.extractRawText({ buffer });
-      const cleaned = String(result?.value || '').replace(/\r\n/g, '\n').trim();
+      const htmlRes = await mammoth.convertToHtml({ buffer });
+      const structured = htmlToStructuredLines(htmlRes?.value || '');
+      if (structured && structured.length >= 15) {
+        return {
+          text: structured,
+          pages: null,
+        };
+      }
+      const rawRes = await mammoth.extractRawText({ buffer });
+      const cleaned = String(rawRes?.value || '').replace(/\r\n/g, '\n').trim();
       return {
         text: cleaned,
         pages: null,
@@ -125,12 +162,25 @@ function matchSectionHeading(line) {
   return null;
 }
 
+function splitInlineSectionHeading(line, activeSection = null) {
+  const colonIdx = line.indexOf(':');
+  if (colonIdx <= 0 || colonIdx > 40) return null;
+  const prefix = line.slice(0, colonIdx).replace(/^#+\s*/, '').trim();
+  const rest = line.slice(colonIdx + 1).trim();
+  if (!rest) return null;
+  const key = matchSectionHeading(prefix);
+  if (!key) return null;
+  // Inside Skills, "Languages: TypeScript, React" is a skill category, not a separate Languages section.
+  if (activeSection === 'skills' && key === 'languages') return null;
+  return { key, rest };
+}
+
 function isBulletLine(line) {
-  return /^[•\-*▪◦‣●]\s+/.test(line);
+  return /^(?:[•\-*▪◦‣●➢❖]\s+|o\s+)/.test(line);
 }
 
 function stripBullet(line) {
-  return line.replace(/^[•\-*▪◦‣●]\s+/, '').trim();
+  return line.replace(/^(?:[•\-*▪◦‣●➢❖]\s+|o\s+)/, '').trim();
 }
 
 function parseDateRange(text) {
@@ -138,7 +188,7 @@ function parseDateRange(text) {
   if (!m) return null;
   const startDate = m[1].trim();
   const rawEnd = m[2].trim();
-  const current = /^(present|current|now)$/i.test(rawEnd);
+  const current = /^(present|current|now|till\s+date|ongoing)$/i.test(rawEnd);
   return {
     startDate,
     endDate: current ? '' : rawEnd,
@@ -540,6 +590,12 @@ export function parseResumeTextToV2(rawText, templateId = 'ats') {
       activeSection = matched;
       continue;
     }
+    const inlineMatched = splitInlineSectionHeading(trimmed, activeSection);
+    if (inlineMatched) {
+      activeSection = inlineMatched.key;
+      sections[activeSection].push(inlineMatched.rest);
+      continue;
+    }
     if (!activeSection) {
       headerLines.push(trimmed);
     } else {
@@ -555,13 +611,16 @@ export function parseResumeTextToV2(rawText, templateId = 'ats') {
   const skills = parseSkillsLines(sections.skills);
 
   const certifications = parseSimpleList(sections.certifications).map((line) => {
-    const parts = line.split(/\s+[—–-]\s+/).map((p) => p.trim());
+    const idMatch = line.match(/\bID\s*[:#]\s*([A-Za-z0-9._-]+)/i);
+    const cleanedLine = idMatch ? line.replace(idMatch[0], '').replace(/[•|–—,\s-]+$/g, '').trim() : line;
+    const parts = cleanedLine.split(/\s+[—–-]\s+|\s+•\s+/).map((p) => p.trim()).filter(Boolean);
     return {
       id: makeIdSafe(),
-      name: parts[0] || line,
+      name: parts[0] || cleanedLine,
       issuer: parts[1] || '',
       issueDate: '',
       expiryDate: '',
+      credentialId: idMatch ? idMatch[1].trim() : '',
       credentialUrl: '',
     };
   });

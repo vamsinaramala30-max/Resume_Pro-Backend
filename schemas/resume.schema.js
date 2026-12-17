@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
+import AppError from '../shared/errors/AppError.js';
+import { analyzeResumeDeterministic } from '../services/atsAnalyzer.service.js';
 
 // Repair HTML entities previously injected by the legacy global sanitizeInput middleware
 export function unescapeLegacyEntities(value) {
@@ -15,6 +17,81 @@ export function unescapeLegacyEntities(value) {
 function cleanText(value, maxLen = 5000) {
   if (value === null || value === undefined) return '';
   return unescapeLegacyEntities(String(value)).trim().slice(0, maxLen);
+}
+
+export function isValidSafeWebUrl(value) {
+  const s = cleanText(value, 500);
+  if (!s) return true;
+  if (/^(javascript|data|vbscript|file):/i.test(s)) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^https?:\/\//i.test(s)) return false;
+  const withScheme = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+    if (!parsed.hostname) return false;
+    if (!/^https?:\/\//i.test(s) && !parsed.hostname.includes('.')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isSafePhotoUrl(value) {
+  const s = typeof value === 'string' ? value.trim() : '';
+  if (!s) return true;
+  if (/^https?:\/\//i.test(s)) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[a-z0-9+/=]+$/i.test(s)) return true;
+  return false;
+}
+
+function cleanSafeWebUrl(value, maxLen = 500) {
+  const s = cleanText(value, maxLen);
+  return s && isValidSafeWebUrl(s) ? s : '';
+}
+
+function cleanSafePhotoUrl(value) {
+  const s = typeof value === 'string' ? value.trim().slice(0, 120000) : '';
+  return s && isSafePhotoUrl(s) ? s : '';
+}
+
+export function findUnsafeResumeUrl(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const checks = [
+    ['basics.website', raw.basics?.website],
+    ['basics.linkedin', raw.basics?.linkedin],
+    ['basics.github', raw.basics?.github],
+  ];
+  for (const [field, val] of checks) {
+    if (val && !isValidSafeWebUrl(val)) return field;
+  }
+  if (raw.basics?.photoUrl && !isSafePhotoUrl(raw.basics.photoUrl)) {
+    return 'basics.photoUrl';
+  }
+  if (Array.isArray(raw.basics?.links)) {
+    for (let i = 0; i < raw.basics.links.length; i += 1) {
+      if (raw.basics.links[i]?.url && !isValidSafeWebUrl(raw.basics.links[i].url)) {
+        return `basics.links[${i}].url`;
+      }
+    }
+  }
+  if (Array.isArray(raw.projects)) {
+    for (let i = 0; i < raw.projects.length; i += 1) {
+      if (raw.projects[i]?.url && !isValidSafeWebUrl(raw.projects[i].url)) {
+        return `projects[${i}].url`;
+      }
+      if (raw.projects[i]?.repoUrl && !isValidSafeWebUrl(raw.projects[i].repoUrl)) {
+        return `projects[${i}].repoUrl`;
+      }
+    }
+  }
+  if (Array.isArray(raw.certifications)) {
+    for (let i = 0; i < raw.certifications.length; i += 1) {
+      if (raw.certifications[i]?.credentialUrl && !isValidSafeWebUrl(raw.certifications[i].credentialUrl)) {
+        return `certifications[${i}].credentialUrl`;
+      }
+    }
+  }
+  return null;
 }
 
 function splitDelimited(value) {
@@ -331,16 +408,16 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
         email: cleanText(raw.basics?.email, 180),
         phone: cleanText(raw.basics?.phone, 50),
         location: cleanText(raw.basics?.location, 140),
-        website: cleanText(raw.basics?.website, 500),
-        linkedin: cleanText(raw.basics?.linkedin, 500),
-        github: cleanText(raw.basics?.github, 500),
-        photoUrl: typeof raw.basics?.photoUrl === 'string' ? raw.basics.photoUrl.trim().slice(0, 120000) : '',
+        website: cleanSafeWebUrl(raw.basics?.website, 500),
+        linkedin: cleanSafeWebUrl(raw.basics?.linkedin, 500),
+        github: cleanSafeWebUrl(raw.basics?.github, 500),
+        photoUrl: cleanSafePhotoUrl(raw.basics?.photoUrl),
         showPhoto: Boolean(raw.basics?.showPhoto),
         links: Array.isArray(raw.basics?.links)
           ? raw.basics.links.slice(0, 10).map((l) => ({
               id: cleanText(l?.id, 80) || uuidv4(),
               label: cleanText(l?.label, 60),
-              url: cleanText(l?.url, 500),
+              url: cleanSafeWebUrl(l?.url, 500),
             }))
           : [],
       },
@@ -384,8 +461,8 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
             id: cleanText(p?.id, 80) || uuidv4(),
             name: cleanText(p?.name, 150),
             role: cleanText(p?.role, 120),
-            url: cleanText(p?.url, 500),
-            repoUrl: cleanText(p?.repoUrl, 500),
+            url: cleanSafeWebUrl(p?.url, 500),
+            repoUrl: cleanSafeWebUrl(p?.repoUrl, 500),
             startDate: cleanText(p?.startDate, 40),
             endDate: cleanText(p?.endDate, 40),
             techStack: Array.isArray(p?.techStack)
@@ -406,7 +483,7 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
             issueDate: cleanText(c?.issueDate, 40),
             expiryDate: cleanText(c?.expiryDate, 40),
             credentialId: cleanText(c?.credentialId, 120),
-            credentialUrl: cleanText(c?.credentialUrl, 500),
+            credentialUrl: cleanSafeWebUrl(c?.credentialUrl, 500),
           }))
         : [],
       achievements: Array.isArray(raw.achievements)
@@ -443,9 +520,10 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
           }))
         : [],
       meta: {
-        sectionOrder: Array.isArray(raw.meta?.sectionOrder)
-          ? raw.meta.sectionOrder.slice(0, 25).map((k) => cleanText(k, 80)).filter(Boolean)
-          : undefined,
+        sectionOrder:
+          Array.isArray(raw.meta?.sectionOrder) && raw.meta.sectionOrder.length > 0
+            ? raw.meta.sectionOrder.slice(0, 25).map((k) => cleanText(k, 80)).filter(Boolean)
+            : undefined,
         hiddenSections: Array.isArray(raw.meta?.hiddenSections)
           ? raw.meta.hiddenSections.slice(0, 25).map((k) => cleanText(k, 80)).filter(Boolean)
           : [],
@@ -466,7 +544,22 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
     };
     const parsed = resumeV2Schema.safeParse(candidate);
     if (parsed.success) return parsed.data;
-    return createEmptyResumeV2(mapTemplateAlias(fallbackTemplateId));
+    // Repair field-by-field rather than wiping user data via createEmptyResumeV2
+    const fallback = createEmptyResumeV2(mapTemplateAlias(fallbackTemplateId));
+    return {
+      ...fallback,
+      basics: resumeV2Schema.shape.basics.safeParse(candidate.basics).data || fallback.basics,
+      summary: resumeV2Schema.shape.summary.safeParse(candidate.summary).data || fallback.summary,
+      experience: resumeV2Schema.shape.experience.safeParse(candidate.experience).data || fallback.experience,
+      education: resumeV2Schema.shape.education.safeParse(candidate.education).data || fallback.education,
+      projects: resumeV2Schema.shape.projects.safeParse(candidate.projects).data || fallback.projects,
+      skills: resumeV2Schema.shape.skills.safeParse(candidate.skills).data || fallback.skills,
+      certifications: resumeV2Schema.shape.certifications.safeParse(candidate.certifications).data || fallback.certifications,
+      achievements: resumeV2Schema.shape.achievements.safeParse(candidate.achievements).data || fallback.achievements,
+      languages: resumeV2Schema.shape.languages.safeParse(candidate.languages).data || fallback.languages,
+      customSections: resumeV2Schema.shape.customSections.safeParse(candidate.customSections).data || fallback.customSections,
+      meta: resumeV2Schema.shape.meta.safeParse(candidate.meta).data || fallback.meta,
+    };
   }
 
   // Migrate legacy v1 flat structure
@@ -667,46 +760,59 @@ export function normalizeResumePayload(raw, fallbackTemplateId = 'ats') {
   });
 }
 
-export function computeResumeAtsHeuristic(v2) {
-  const data = normalizeResumePayload(v2);
-  let score = 0;
-
-  // Basics (15)
-  if (data.basics.fullName) score += 5;
-  if (data.basics.email) score += 4;
-  if (data.basics.phone) score += 3;
-  if (data.basics.linkedin || data.basics.website || data.basics.github) score += 3;
-
-  // Summary (15)
-  const summaryWords = data.summary.content.split(/\s+/).filter(Boolean).length;
-  if (summaryWords >= 20) score += 15;
-  else if (summaryWords >= 8) score += 8;
-
-  // Experience (25)
-  if (data.experience.length > 0) {
-    score += 10;
-    const totalBullets = data.experience.reduce((acc, e) => acc + (e.bullets?.length || 0), 0);
-    if (totalBullets >= 4) score += 10;
-    else if (totalBullets >= 1) score += 5;
-    const hasMetrics = data.experience.some((e) =>
-      [e.summary, ...(e.bullets || [])].some((t) => /\d+%|\$\d+|\d+\+/.test(t || ''))
-    );
-    if (hasMetrics) score += 5;
+export function validateResumeWriteInput(rawPayload) {
+  if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
+    throw new AppError({
+      statusCode: 422,
+      code: 'INVALID_RESUME_PAYLOAD',
+      message: 'Resume payload must be a valid JSON object.',
+      expose: true,
+    });
   }
 
-  // Education (15)
-  if (data.education.length > 0) score += 15;
+  const arraySections = [
+    'experience',
+    'education',
+    'projects',
+    'skills',
+    'certifications',
+    'achievements',
+    'languages',
+    'customSections',
+  ];
+  for (const key of arraySections) {
+    if (rawPayload[key] !== undefined && !Array.isArray(rawPayload[key])) {
+      throw new AppError({
+        statusCode: 422,
+        code: 'INVALID_RESUME_PAYLOAD',
+        message: `Resume section "${key}" must be an array.`,
+        expose: true,
+      });
+    }
+  }
 
-  // Skills (15)
-  const totalSkills = data.skills.reduce((acc, g) => acc + (g.items?.length || 0), 0);
-  if (totalSkills >= 8) score += 15;
-  else if (totalSkills >= 4) score += 10;
-  else if (totalSkills >= 1) score += 5;
+  if (rawPayload.basics !== undefined && (typeof rawPayload.basics !== 'object' || Array.isArray(rawPayload.basics) || rawPayload.basics === null)) {
+    throw new AppError({
+      statusCode: 422,
+      code: 'INVALID_RESUME_PAYLOAD',
+      message: 'Resume section "basics" must be an object.',
+      expose: true,
+    });
+  }
 
-  // Projects / Certifications (15)
-  if (data.projects.length >= 2) score += 10;
-  else if (data.projects.length === 1) score += 6;
-  if (data.certifications.length > 0 || data.achievements.length > 0) score += 5;
+  const unsafeField = findUnsafeResumeUrl(rawPayload);
+  if (unsafeField) {
+    throw new AppError({
+      statusCode: 422,
+      code: 'INVALID_URL',
+      message: `Unsafe or invalid URL in ${unsafeField}. Only http:// and https:// URLs are allowed.`,
+      expose: true,
+    });
+  }
+}
 
-  return Math.min(100, score);
+export function computeResumeAtsHeuristic(v2) {
+  if (!v2 || typeof v2 !== 'object') return 0;
+  const report = analyzeResumeDeterministic(v2);
+  return Number.isFinite(report?.atsScore) ? report.atsScore : 0;
 }

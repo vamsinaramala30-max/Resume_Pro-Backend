@@ -108,8 +108,8 @@ test('payment verify & webhook enforce signatures, ownership, and idempotent rep
   process.env.RAZORPAY_KEY_SECRET = rzpSecret;
 
   const dbUsers = new Map([
-    ['user-1', { id: 'user-1', email: 'u1@example.com', role: 'user', plan: 'FREE', subscriptionStatus: 'inactive', accountStatus: 'active' }],
-    ['user-2', { id: 'user-2', email: 'u2@example.com', role: 'user', plan: 'FREE', subscriptionStatus: 'inactive', accountStatus: 'active' }],
+    ['user-1', { id: 'user-1', email: 'u1@example.com', role: 'user', plan: 'FREE', subscriptionStatus: 'inactive', accountStatus: 'active', emailVerified: true }],
+    ['user-2', { id: 'user-2', email: 'u2@example.com', role: 'user', plan: 'FREE', subscriptionStatus: 'inactive', accountStatus: 'active', emailVerified: true }],
   ]);
   const dbPayments = new Map();
   let userUpdateCount = 0;

@@ -17,7 +17,6 @@ export function generateOtp6() {
 }
 
 export async function hashOtp(otp) {
-  // bcrypt is fine for OTP hashing; use fixed cost for performance
   return bcrypt.hash(otp, 12);
 }
 
@@ -26,29 +25,26 @@ export async function verifyOtpAgainstHash(otp, otpHash) {
   return bcrypt.compare(otp, otpHash);
 }
 
-export async function invalidatePreviousOtps({ userId, tokenType }) {
-  if (!supabaseAdmin) throw new Error("Supabase is not configured for OTP storage");
-
-  const table = OTP_TABLES[tokenType];
-  // Invalidate by marking used=true for active/valid tokens
-  // This prevents race condition reuse.
-  const nowIso = new Date().toISOString();
-  const { error } = await supabaseAdmin
-    .from(table)
-    .update({ used: true })
-    .eq("user_id", userId)
-    .lte("expires_at", nowIso);
-
-  // If it fails, it's critical because tokens will not behave predictably.
-  if (error) {
-    throw new Error(`Failed to invalidate previous OTP tokens: ${error.message}`);
-  }
-}
-
 function otpTokenTable(tokenType) {
   const table = OTP_TABLES[tokenType];
   if (!table) throw new Error(`Invalid tokenType: ${tokenType}`);
   return table;
+}
+
+export async function invalidatePreviousOtps({ userId, tokenType }) {
+  if (!supabaseAdmin) throw new Error("Supabase is not configured for OTP storage");
+
+  const table = otpTokenTable(tokenType);
+  // Invalidate all prior unused tokens for this user and token type so only the latest code works.
+  const { error } = await supabaseAdmin
+    .from(table)
+    .update({ used: true })
+    .eq("user_id", userId)
+    .eq("used", false);
+
+  if (error) {
+    throw new Error(`Failed to invalidate previous OTP tokens: ${error.message}`);
+  }
 }
 
 export async function createOtpToken({
@@ -83,15 +79,10 @@ export async function createOtpToken({
   return data;
 }
 
-export async function getActiveTokenRow({
-  userId,
-  tokenType,
-}) {
+export async function getActiveTokenRow({ userId, tokenType }) {
   if (!supabaseAdmin) throw new Error("Supabase is not configured for OTP storage");
 
   const table = otpTokenTable(tokenType);
-
-  // Get latest unused OTP for user
   const nowIso = new Date().toISOString();
   const { data, error } = await supabaseAdmin
     .from(table)
@@ -110,15 +101,10 @@ export async function getActiveTokenRow({
   return data;
 }
 
-export async function markOtpUsed({
-  userId,
-  tokenType,
-  tokenId,
-}) {
+export async function markOtpUsed({ userId, tokenType, tokenId }) {
   if (!supabaseAdmin) throw new Error("Supabase is not configured for OTP storage");
 
   const table = otpTokenTable(tokenType);
-
   const nowIso = new Date().toISOString();
   let query = supabaseAdmin
     .from(table)
@@ -149,36 +135,68 @@ export async function deleteOtpTokenById({ tokenType, tokenId }) {
 export async function incrementOtpAttempts({
   userId,
   tokenType,
+  tokenId = null,
+  maxAttempts = 5,
 }) {
   if (!supabaseAdmin) throw new Error("Supabase is not configured for OTP storage");
 
   const table = otpTokenTable(tokenType);
+  let targetId = tokenId;
+  let currentAttempts = null;
 
-  // Atomically increment the latest unused active token for user
-  const nowIso = new Date().toISOString();
-  const { data: token, error: fetchErr } = await supabaseAdmin
+  if (!targetId) {
+    const nowIso = new Date().toISOString();
+    const { data: token, error: fetchErr } = await supabaseAdmin
+      .from(table)
+      .select("id, attempts")
+      .eq("user_id", userId)
+      .eq("used", false)
+      .gt("expires_at", nowIso)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (fetchErr) throw new Error(`Failed to fetch OTP token for attempts increment: ${fetchErr.message}`);
+    if (!token) return null;
+    targetId = token.id;
+    currentAttempts = token.attempts || 0;
+  }
+
+  if (typeof supabaseAdmin.rpc === "function") {
+    const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc("increment_otp_attempt_atomic", {
+      p_token_type: tokenType,
+      p_token_id: targetId,
+      p_max_attempts: maxAttempts,
+    });
+    if (!rpcErr && rpcData) {
+      const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      return {
+        id: targetId,
+        attempts: Number(row?.attempts ?? maxAttempts),
+        locked: Boolean(row?.locked),
+      };
+    }
+  }
+
+  // Optimistic compare-and-swap fallback when RPC is unavailable
+  const baseAttempts = currentAttempts ?? 0;
+  const { data: updated, error: updErr } = await supabaseAdmin
     .from(table)
-    .select("id, attempts")
-    .eq("user_id", userId)
+    .update({ attempts: baseAttempts + 1 })
+    .eq("id", targetId)
     .eq("used", false)
-    .gt("expires_at", nowIso)
-    .order("created_at", { ascending: false })
-    .limit(1)
+    .eq("attempts", baseAttempts)
+    .lt("attempts", maxAttempts)
+    .select("id, attempts")
     .maybeSingle();
-
-  if (fetchErr) throw new Error(`Failed to fetch OTP token for attempts increment: ${fetchErr.message}`);
-  if (!token) return null;
-
-  const { error: updErr } = await supabaseAdmin
-    .from(table)
-    .update({ attempts: (token.attempts || 0) + 1 })
-    .eq("id", token.id);
 
   if (updErr) {
     throw new Error(`Failed to increment OTP attempts: ${updErr.message}`);
   }
-
-  return { id: token.id, attempts: (token.attempts || 0) + 1 };
+  if (!updated) {
+    return { id: targetId, attempts: maxAttempts, locked: true };
+  }
+  return { id: updated.id, attempts: updated.attempts, locked: updated.attempts >= maxAttempts };
 }
 
 export async function verifyOtpToken({
@@ -198,7 +216,10 @@ export async function verifyOtpToken({
 
   const valid = await verifyOtpAgainstHash(otp, token.otp_hash);
   if (!valid) {
-    await incrementOtpAttempts({ userId, tokenType });
+    const inc = await incrementOtpAttempts({ userId, tokenType, tokenId: token.id, maxAttempts });
+    if (inc?.locked) {
+      return { ok: false, reason: "OTP_LOCKED" };
+    }
     return { ok: false, reason: "INVALID_OTP" };
   }
 
@@ -223,7 +244,6 @@ export async function createOrReplaceOtpToken({
 
   const table = otpTokenTable(tokenType);
 
-  // Enforce cooldown and resend cap using the latest token in the recent window.
   const now = new Date();
   const cooldownAgo = new Date(now.getTime() - cooldownMinutes * 60 * 1000).toISOString();
   const windowAgo = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
@@ -246,19 +266,16 @@ export async function createOrReplaceOtpToken({
     return { ok: false, reason: "COOLDOWN", remainingSeconds: remainingSec };
   }
 
-  // Resend attempt counter check BEFORE invalidating active token
   const nextResendCount = latest ? (latest.resend_count || 0) + 1 : 0;
   if (latest && nextResendCount > maxResendAttempts) {
     return { ok: false, reason: "RESEND_LIMIT" };
   }
 
-  // Invalidate previous active token to avoid race conditions
   const { error: invErr } = await supabaseAdmin
     .from(table)
     .update({ used: true })
     .eq("user_id", userId)
-    .eq("used", false)
-    .gt("expires_at", now.toISOString());
+    .eq("used", false);
 
   if (invErr) {
     throw new Error(`Failed to invalidate previous OTP token: ${invErr.message}`);
@@ -267,4 +284,3 @@ export async function createOrReplaceOtpToken({
   const row = await createOtpToken({ userId, tokenType, otpHash, expiresAt, resendCount: nextResendCount });
   return { ok: true, row };
 }
-

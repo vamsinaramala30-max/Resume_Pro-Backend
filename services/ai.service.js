@@ -10,6 +10,9 @@ import { buildCanonicalAtsReport } from './atsContract.js';
 let openai = null;
 
 export function isAIConfigured() {
+  if (String(process.env.AI_MODE || '').trim().toLowerCase() === 'deterministic') {
+    return false;
+  }
   const apiKey = process.env.OPENAI_API_KEY;
   return Boolean(apiKey && apiKey.trim().startsWith('sk-') && !apiKey.includes('your-'));
 }

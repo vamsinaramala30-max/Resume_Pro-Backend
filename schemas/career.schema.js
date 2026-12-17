@@ -423,12 +423,21 @@ export const careerDocUpdateSchema = z.object({
   notes: z.string().max(2000).optional(),
 });
 
+const safeLocationOrLinkSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .default('')
+  .refine((val) => !/^(javascript|data|vbscript|file):/i.test(String(val || '').trim()), {
+    message: 'Unsafe URL scheme is not allowed',
+  });
+
 export const jobApplicationSchema = z.object({
   company: z.string().trim().min(1, 'Company name is required').max(150),
   position: z.string().trim().min(1, 'Position title is required').max(150),
   location: z.string().trim().max(140).default(''),
   workMode: z.enum(['remote', 'hybrid', 'onsite', 'unspecified']).default('unspecified'),
-  jobUrl: z.string().trim().max(500).default(''),
+  jobUrl: optionalWebUrlSchema,
   salaryRange: z.string().trim().max(120).default(''),
   jobDescription: z.string().max(12000).default(''),
   status: z.enum(['saved', 'applied', 'screening', 'interview', 'offer', 'rejected', 'withdrawn']).default('saved'),
@@ -461,7 +470,7 @@ export const interviewSchema = z.object({
   status: z.enum(['scheduled', 'completed', 'rescheduled', 'cancelled']).default('scheduled'),
   scheduledAt: z.string().min(1, 'Interview date and time are required'),
   durationMinutes: z.number().int().min(10).max(480).default(45),
-  locationOrLink: z.string().trim().max(500).default(''),
+  locationOrLink: safeLocationOrLinkSchema,
   interviewerName: z.string().trim().max(150).default(''),
   notes: z.string().max(8000).default(''),
   prepQuestions: z

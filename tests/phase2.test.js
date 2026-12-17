@@ -61,18 +61,20 @@ test('normalizeResumePayload migrates v1 flat resume to v2 cleanly without data 
   assert.ok(computeResumeAtsHeuristic(v2) >= 80);
 });
 
-test('database-managed owner/admin/premium checks do not rely on email bypass', () => {
+test('database-managed founder/admin/premium checks separate Founder lifetime entitlement from admin privileges', () => {
   assert.equal(isActivePremium({ email: 'vamsinaramala30@gmail.com', role: 'user', plan: 'FREE', subscriptionStatus: 'inactive' }), false);
-  assert.equal(isActivePremium({ email: 'owner@example.com', role: 'owner', plan: 'FREE', subscriptionStatus: 'inactive' }), true);
-  assert.equal(isOwnerRole({ role: 'owner' }), true);
+  assert.equal(isActivePremium({ email: 'founder@example.com', role: 'user', isFounderLifetime: true, entitlementTier: 'FOUNDER', plan: 'FREE', subscriptionStatus: 'inactive' }), true);
+  assert.equal(isOwnerRole({ role: 'user', isFounderLifetime: true }), true);
   assert.equal(isAdminRole({ role: 'admin' }), true);
-  assert.equal(isAdminRole({ role: 'owner' }), true);
+  assert.equal(isAdminRole({ role: 'owner' }), false);
+  assert.equal(isAdminRole({ role: 'user', isFounderLifetime: true, entitlementTier: 'FOUNDER' }), false);
 
   const future = new Date(Date.now() + 86400_000).toISOString();
   const past = new Date(Date.now() - 86400_000).toISOString();
   assert.equal(isActivePremium({ role: 'user', plan: 'PRO', subscriptionStatus: 'active', subscriptionEndDate: future }), true);
   assert.equal(isActivePremium({ role: 'user', plan: 'PRO', subscriptionStatus: 'active', subscriptionEndDate: past }), false);
-  assert.equal(isActivePremium({ role: 'user', plan: 'PRO', subscriptionStatus: 'canceled', subscriptionEndDate: future }), false);
+  assert.equal(isActivePremium({ role: 'user', plan: 'PRO', subscriptionStatus: 'canceled', subscriptionEndDate: future }), true);
+  assert.equal(isActivePremium({ role: 'user', plan: 'PRO', subscriptionStatus: 'canceled', subscriptionEndDate: past }), false);
 });
 
 test('verifyHmacSignature validates signatures safely without throwing on mismatched lengths', () => {
@@ -177,7 +179,7 @@ test('createTokens preserves rememberMe preference in refresh token payload', ()
 test('assertTemplateAccess enforces premium template gating while preserving legacy existing templates', () => {
   const freeUser = { role: 'user', plan: 'FREE', subscriptionStatus: 'inactive' };
   const proUser = { role: 'user', plan: 'PRO', subscriptionStatus: 'active', subscriptionEndDate: new Date(Date.now() + 86400_000).toISOString() };
-  const ownerUser = { role: 'owner', plan: 'FREE', subscriptionStatus: 'inactive' };
+  const founderUser = { role: 'user', isFounderLifetime: true, entitlementTier: 'FOUNDER', plan: 'FREE', subscriptionStatus: 'inactive' };
 
   assert.equal(normalizeTemplateId('classic'), 'corporate');
   assert.equal(isPremiumTemplate('ats'), false);
@@ -197,9 +199,9 @@ test('assertTemplateAccess enforces premium template gating while preserving leg
   // Backward compatibility: free user editing an existing resume whose template was already 'modern'
   assert.equal(assertTemplateAccess(freeUser, 'modern', 'modern'), 'modern');
 
-  // Pro and Owner users can use any premium template
+  // Pro and Founder users can use any premium template
   assert.equal(assertTemplateAccess(proUser, 'royal'), 'royal');
-  assert.equal(assertTemplateAccess(ownerUser, 'luxury'), 'luxury');
+  assert.equal(assertTemplateAccess(founderUser, 'luxury'), 'luxury');
 });
 
 test('subscriberLimiter and publicShareLimiter are valid express middlewares', () => {

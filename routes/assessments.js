@@ -1,5 +1,6 @@
 import express from 'express';
 import authMiddleware from '../middleware/auth.js';
+import { recordSecurityAudit } from '../services/auditLog.service.js';
 import adminMiddleware from '../middleware/admin.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { validateBody, validateParams } from '../middleware/validate.js';
@@ -1141,6 +1142,13 @@ export function createAssessmentsRouter(deps = {}) {
         throw new AppError({ statusCode: 404, code: 'CATEGORY_NOT_FOUND', message: 'Skill category not found', expose: true });
       }
       const created = await repos.skillCatalog.upsertSkill(req.body);
+      await recordSecurityAudit({
+        userId: req.user.id,
+        actorId: req.user.id,
+        eventType: 'ADMIN_ACTION',
+        req,
+        metadata: { action: 'upsert_skill', skillId: created?.id, slug: req.body.slug },
+      });
       res.status(201).json({ ok: true, skill: created });
     })
   );
@@ -1163,6 +1171,13 @@ export function createAssessmentsRouter(deps = {}) {
       const created = await repos.assessmentQuestions.createQuestion({
         ...req.body,
         topicId: topic.id,
+      });
+      await recordSecurityAudit({
+        userId: req.user.id,
+        actorId: req.user.id,
+        eventType: 'ADMIN_ACTION',
+        req,
+        metadata: { action: 'create_question', skillId: skill.id, questionId: created?.id },
       });
       res.status(201).json({ ok: true, question: created });
     })

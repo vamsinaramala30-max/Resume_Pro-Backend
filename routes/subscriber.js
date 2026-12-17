@@ -1,10 +1,13 @@
 import express from "express";
+import crypto from "crypto";
 import { z } from "zod";
 import asyncHandler from "../middleware/asyncHandler.js";
 import { validateBody } from "../middleware/validate.js";
 import { subscriberLimiter } from "../middleware/rateLimiters.js";
 import { subscribers } from "../lib/db.js";
 import { sendSubscriptionConfirmationEmail } from "../email/index.js";
+import { verifyJwtToken } from "../services/authTokens.js";
+import AppError from "../shared/errors/AppError.js";
 
 const router = express.Router();
 
@@ -12,6 +15,34 @@ const subscribeSchema = z.object({
   email: z.string().trim().email().toLowerCase(),
   name: z.string().trim().max(100).optional(),
 });
+
+const unsubscribeSchema = z.object({
+  email: z.string().trim().email().toLowerCase(),
+  token: z.string().trim().min(16).max(256).optional(),
+});
+
+function getUnsubscribeSecret() {
+  return process.env.UNSUBSCRIBE_SECRET || process.env.JWT_SECRET || "";
+}
+
+export function createUnsubscribeToken(email) {
+  const secret = getUnsubscribeSecret();
+  if (!secret) return "";
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`unsubscribe:${String(email).trim().toLowerCase()}`)
+    .digest("hex");
+}
+
+function verifyUnsubscribeToken(email, token) {
+  if (!token) return false;
+  const expected = createUnsubscribeToken(email);
+  if (!expected) return false;
+  const expectedBuf = Buffer.from(expected, "utf8");
+  const actualBuf = Buffer.from(String(token), "utf8");
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
 
 // Subscribe - public endpoint
 router.post(
@@ -54,20 +85,46 @@ router.post(
   })
 );
 
-// Unsubscribe
+// Unsubscribe - requires signed unsubscribe HMAC token or authenticated email owner
 router.post(
   "/unsubscribe",
   subscriberLimiter,
-  validateBody(subscribeSchema),
+  validateBody(unsubscribeSchema),
   asyncHandler(async (req, res) => {
-    const { email } = req.body;
+    const { email, token } = req.body;
+    const cleanEmail = email.toLowerCase();
 
-    const existing = await subscribers.findOne({ email: email.toLowerCase() });
+    let authorized = verifyUnsubscribeToken(cleanEmail, token);
+    if (!authorized) {
+      const authHeader = req.headers.authorization;
+      const accessToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+      if (accessToken && process.env.JWT_SECRET) {
+        try {
+          const decoded = verifyJwtToken(accessToken, process.env.JWT_SECRET);
+          if (decoded?.type !== "refresh" && String(decoded?.email || "").trim().toLowerCase() === cleanEmail) {
+            authorized = true;
+          }
+        } catch {
+          authorized = false;
+        }
+      }
+    }
+
+    if (!authorized) {
+      throw new AppError({
+        statusCode: 403,
+        code: "UNSUBSCRIBE_FORBIDDEN",
+        message: "A valid unsubscribe token or authenticated account matching this email is required.",
+        expose: true,
+      });
+    }
+
+    const existing = await subscribers.findOne({ email: cleanEmail });
     if (!existing) {
       return res.json({ ok: true, message: "Unsubscribed" });
     }
 
-    await subscribers.update(email, { status: "unsubscribed" });
+    await subscribers.update(cleanEmail, { status: "unsubscribed" });
 
     return res.json({ ok: true, message: "Unsubscribed" });
   })

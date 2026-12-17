@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { resumes, resumeVersions, users, careerProfiles } from '../lib/db.js';
 import { skillCatalog, userSkillRequirements } from '../lib/assessmentDb.js';
 import { evaluateFirstResumeGate, assertCanCreateResume } from '../services/assessmentGate.service.js';
-import authMiddleware from '../middleware/auth.js';
+import authMiddleware, { requireVerifiedEmail } from '../middleware/auth.js';
 import isPremium from '../middleware/isPremium.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { validateBody, validateParams } from '../middleware/validate.js';
@@ -14,6 +14,7 @@ import AppError from '../shared/errors/AppError.js';
 import {
   normalizeResumePayload,
   computeResumeAtsHeuristic,
+  validateResumeWriteInput,
 } from '../schemas/resume.schema.js';
 import {
   TEMPLATE_CATALOG,
@@ -80,9 +81,31 @@ const versionParamSchema = z.object({
   versionId: z.string().uuid('Invalid version ID'),
 });
 
+const userCreateLocks = new Map();
+
+async function withUserCreateLock(userId, fn) {
+  const prev = userCreateLocks.get(userId) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => next);
+  userCreateLocks.set(userId, chained);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (userCreateLocks.get(userId) === chained) {
+      userCreateLocks.delete(userId);
+    }
+  }
+}
+
 const shareUpdateSchema = z.object({
   isPublic: z.boolean(),
   regenerateSlug: z.boolean().optional(),
+  shareContactInfo: z.boolean().optional(),
 });
 
 const saveResumeSchema = z.object({
@@ -102,15 +125,21 @@ function mapNormalizedResume(row) {
     ...row,
     templateId: normalized.meta?.design?.templateId || row.templateId || 'ats',
     payload: normalized,
-    atsScore: row.atsScore || computeResumeAtsHeuristic(normalized),
+    atsScore: computeResumeAtsHeuristic(normalized),
   };
 }
 
 function mapPublicResume(row) {
   const mapped = mapNormalizedResume(row);
   if (!mapped) return null;
+  const allowContact = Boolean(row.payload?.meta?.shareContactInfo);
   const safePayload = {
     ...mapped.payload,
+    basics: {
+      ...mapped.payload.basics,
+      email: allowContact ? mapped.payload.basics.email : '',
+      phone: allowContact ? mapped.payload.basics.phone : '',
+    },
     meta: {
       ...mapped.payload.meta,
       targetRole: '',
@@ -300,48 +329,52 @@ router.get(
 
 // Create resume (POST /api/resume and back-compat POST /api/resume/save)
 async function handleCreateResume(req, res, forcePremium = false) {
-  await checkResumeCreationGate(req.user.id);
-  const user = await assertWithinResumeQuota(req.user.id);
   const rawPayload = req.body?.payload ?? req.body;
-  const requestedTemplate = req.body?.templateId || rawPayload?.meta?.design?.templateId || rawPayload?.templateId || 'ats';
-  const enforcedTemplateId = assertTemplateAccess(user, requestedTemplate);
-  const normalized = normalizeResumePayload(rawPayload, enforcedTemplateId);
-  normalized.meta.design.templateId = enforcedTemplateId;
-  const atsScore = computeResumeAtsHeuristic(normalized);
+  validateResumeWriteInput(rawPayload);
 
-  const canSavePremium = isActivePremium(user);
-  const effectivePremium = forcePremium ? true : Boolean(req.body?.premium && canSavePremium);
+  return withUserCreateLock(req.user.id, async () => {
+    await checkResumeCreationGate(req.user.id);
+    const user = await assertWithinResumeQuota(req.user.id);
+    const requestedTemplate = req.body?.templateId || rawPayload?.meta?.design?.templateId || rawPayload?.templateId || 'ats';
+    const enforcedTemplateId = assertTemplateAccess(user, requestedTemplate);
+    const normalized = normalizeResumePayload(rawPayload, enforcedTemplateId);
+    normalized.meta.design.templateId = enforcedTemplateId;
+    const atsScore = computeResumeAtsHeuristic(normalized);
 
-  const title =
-    req.body?.title ||
-    (normalized.basics?.fullName ? `${normalized.basics.fullName}'s Resume` : 'Untitled Resume');
+    const canSavePremium = isActivePremium(user);
+    const effectivePremium = forcePremium ? true : Boolean(req.body?.premium && canSavePremium);
 
-  const created = await resumesRepo.create({
-    userId: req.user.id,
-    payload: normalized,
-    title,
-    premium: effectivePremium,
-    schemaVersion: 2,
-    templateId: enforcedTemplateId,
-    isMaster: Boolean(req.body?.isMaster),
-    atsScore,
-  });
+    const title =
+      req.body?.title ||
+      (normalized.basics?.fullName ? `${normalized.basics.fullName}'s Resume` : 'Untitled Resume');
 
-  // Create initial version snapshot (best-effort)
-  try {
-    await versionsRepo.create({
-      resumeId: created.id,
+    const created = await resumesRepo.create({
       userId: req.user.id,
-      label: 'Initial version',
-      schemaVersion: 2,
       payload: normalized,
+      title,
+      premium: effectivePremium,
+      schemaVersion: 2,
+      templateId: enforcedTemplateId,
+      isMaster: Boolean(req.body?.isMaster),
+      atsScore,
     });
-  } catch {
-    // Table may not exist before migration 004; do not fail save
-  }
 
-  const mapped = mapNormalizedResume(created);
-  res.status(201).json({ ok: true, message: 'Saved to Cloud', resume: mapped });
+    // Create initial version snapshot (best-effort)
+    try {
+      await versionsRepo.create({
+        resumeId: created.id,
+        userId: req.user.id,
+        label: 'Initial version',
+        schemaVersion: 2,
+        payload: normalized,
+      });
+    } catch {
+      // Table may not exist before migration 004; do not fail save
+    }
+
+    const mapped = mapNormalizedResume(created);
+    res.status(201).json({ ok: true, message: 'Saved to Cloud', resume: mapped });
+  });
 }
 
 router.post(
@@ -379,7 +412,10 @@ router.put(
     }
 
     const user = await usersRepo.findById(req.user.id);
-    const rawPayload = req.body?.payload ?? existing.payload;
+    const rawPayload = req.body?.payload !== undefined ? req.body.payload : existing.payload;
+    if (req.body?.payload !== undefined) {
+      validateResumeWriteInput(req.body.payload);
+    }
     const requestedTemplate =
       req.body?.templateId ||
       rawPayload?.meta?.design?.templateId ||
@@ -420,10 +456,11 @@ router.put(
   })
 );
 
-// Toggle or regenerate public share link (owner-only)
+// Toggle or regenerate public share link (owner-only, verified email required)
 router.patch(
   '/:id/share',
   authMw,
+  requireVerifiedEmail,
   validateParams(idParamSchema),
   validateBody(shareUpdateSchema),
   asyncHandler(async (req, res) => {
@@ -432,16 +469,27 @@ router.patch(
       throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
     }
 
-    const { isPublic, regenerateSlug } = req.body;
+    const { isPublic, regenerateSlug, shareContactInfo } = req.body;
     const nextSlug =
       regenerateSlug || (isPublic && !existing.shareSlug)
         ? generateShareSlug()
         : existing.shareSlug;
 
-    const updated = await resumesRepo.update(existing.id, req.user.id, {
+    const patch = {
       isPublic: Boolean(isPublic),
       shareSlug: nextSlug,
-    });
+    };
+    if (shareContactInfo !== undefined && existing.payload && typeof existing.payload === 'object') {
+      patch.payload = {
+        ...existing.payload,
+        meta: {
+          ...(existing.payload.meta || {}),
+          shareContactInfo: Boolean(shareContactInfo),
+        },
+      };
+    }
+
+    const updated = await resumesRepo.update(existing.id, req.user.id, patch);
 
     res.json({
       ok: true,
@@ -458,8 +506,9 @@ router.post(
   authMw,
   validateParams(idParamSchema),
   asyncHandler(async (req, res) => {
-    await checkResumeCreationGate(req.user.id);
-    const user = await assertWithinResumeQuota(req.user.id);
+    return withUserCreateLock(req.user.id, async () => {
+      await checkResumeCreationGate(req.user.id);
+      const user = await assertWithinResumeQuota(req.user.id);
     const existing = await resumesRepo.findOne({ id: req.params.id, userId: req.user.id });
     if (!existing) {
       throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
@@ -496,7 +545,8 @@ router.post(
       // Best effort
     }
 
-    res.status(201).json({ ok: true, resume: mapNormalizedResume(created) });
+      res.status(201).json({ ok: true, resume: mapNormalizedResume(created) });
+    });
   })
 );
 
@@ -546,11 +596,18 @@ router.post(
       // Do not fail restore if backup snapshot fails
     }
 
+    const user = await usersRepo.findById(req.user.id);
     const normalized = normalizeResumePayload(version.payload, existing.templateId || 'ats');
+    const restoredTemplate = assertTemplateAccess(
+      user,
+      normalized.meta?.design?.templateId || existing.templateId || 'ats',
+      existing.templateId || 'ats'
+    );
+    normalized.meta.design.templateId = restoredTemplate;
     const updated = await resumesRepo.update(req.params.id, req.user.id, {
       payload: normalized,
       schemaVersion: 2,
-      templateId: normalized.meta?.design?.templateId || existing.templateId || 'ats',
+      templateId: restoredTemplate,
       atsScore: computeResumeAtsHeuristic(normalized),
     });
 

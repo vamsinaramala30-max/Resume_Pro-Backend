@@ -19,6 +19,14 @@ import {
   isMissingUsageTableError,
 } from '../services/aiQuota.service.js';
 import { analyzeResumeDeterministic } from '../services/atsAnalyzer.service.js';
+import {
+  generateSummaryDeterministic,
+  improveContentDeterministic,
+  suggestSkillsDeterministic,
+  tailorResumeDeterministic,
+  generateCoverLetterDeterministic,
+  suggestMetricsDeterministic,
+} from '../services/deterministicAi.service.js';
 import { analyzeSection as analyzeResumeSection, getSuggestions, actionVerbs } from '../services/resume.service.js';
 import defaultAuthMiddleware from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
@@ -100,6 +108,8 @@ router.get('/status', (req, res) => {
   res.json({
     ok: true,
     available: configured,
+    mode: configured ? 'openai' : 'deterministic',
+    deterministicAvailable: true,
     provider: configured ? 'openai' : null,
     model: configured ? getConfiguredModel() : null,
   });
@@ -126,9 +136,15 @@ async function loadActiveUser(userId) {
   return user;
 }
 
-function enforceAiAccessAndQuota(quotaOptions = {}) {
+function enforceAiAccessAndQuota(quotaOptions = {}, { supportsDeterministicFallback = false } = {}) {
   return asyncHandler(async (req, res, next) => {
+    const allowFallback = supportsDeterministicFallback && req.body?.allowFallback === true;
     if (!isAIConfigured()) {
+      if (allowFallback) {
+        req.useDeterministicFallback = true;
+        req.dbUser = await loadActiveUser(req.user.id);
+        return next();
+      }
       return next(
         new AppError({
           statusCode: 503,
@@ -197,11 +213,14 @@ router.get(
   asyncHandler(async (req, res) => {
     const user = await loadActiveUser(req.user.id);
     const usage = await getUserAiUsage(user);
+    const configured = isAIConfigured();
     res.json({
       ok: true,
-      available: isAIConfigured(),
-      provider: isAIConfigured() ? 'openai' : null,
-      model: isAIConfigured() ? getConfiguredModel() : null,
+      available: configured,
+      mode: configured ? 'openai' : 'deterministic',
+      deterministicAvailable: true,
+      provider: configured ? 'openai' : null,
+      model: configured ? getConfiguredModel() : null,
       usage,
     });
   })
@@ -307,6 +326,7 @@ const improveSchema = z.object({
   section: z.enum(['summary', 'experience', 'projects', 'skills', 'education', 'other']).default('other'),
   mode: z.enum(['rewrite', 'grammar', 'concise', 'impact']).default('rewrite'),
   context: z.record(z.string(), z.unknown()).optional(),
+  allowFallback: z.boolean().optional(),
 });
 
 router.post(
@@ -314,12 +334,28 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(improveSchema),
-  enforceAiAccessAndQuota(),
+  enforceAiAccessAndQuota({}, { supportsDeterministicFallback: true }),
   asyncHandler(async (req, res) => {
+    const { content, section, mode, context = {} } = req.body;
+    if (req.useDeterministicFallback) {
+      const extra = await loadBestEffortCareerContext(req.user.id, context);
+      const det = improveContentDeterministic(content, section, enrichContextWithUser(context, req.dbUser, extra), { mode });
+      return res.json({
+        ok: true,
+        improved: det.content,
+        explanation: det.explanation,
+        changes: det.changes,
+        section,
+        mode,
+        source: 'deterministic',
+        llmAvailable: false,
+        limitation: det.limitation,
+        aiUsage: null,
+      });
+    }
     const slot = req.aiQuotaSlot;
     const disconnect = attachDisconnectAbort(res);
     try {
-      const { content, section, mode, context = {} } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, context);
       const result = await improveContent(
         content,
@@ -341,6 +377,7 @@ router.post(
         changes: result.changes,
         section,
         mode,
+        source: 'ai',
         aiUsage,
       });
     } catch (err) {
@@ -358,6 +395,7 @@ const skillsSchema = z.object({
   resumeData: z.record(z.string(), z.unknown()),
   targetRole: z.string().trim().max(150).optional(),
   jobDescription: z.string().max(6000).optional(),
+  allowFallback: z.boolean().optional(),
 });
 
 router.post(
@@ -365,12 +403,29 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(skillsSchema),
-  enforceAiAccessAndQuota(),
+  enforceAiAccessAndQuota({}, { supportsDeterministicFallback: true }),
   asyncHandler(async (req, res) => {
+    const { resumeData, targetRole = '', jobDescription = '' } = req.body;
+    if (req.useDeterministicFallback) {
+      const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
+      const det = suggestSkillsDeterministic(resumeData, {
+        targetRole,
+        jobDescription,
+        skillEvidence: extra.skillEvidence,
+      });
+      return res.json({
+        ok: true,
+        groups: det.groups,
+        note: det.note,
+        source: 'deterministic',
+        llmAvailable: false,
+        limitation: det.limitation,
+        aiUsage: null,
+      });
+    }
     const slot = req.aiQuotaSlot;
     const disconnect = attachDisconnectAbort(res);
     try {
-      const { resumeData, targetRole = '', jobDescription = '' } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
       const result = await suggestSkills(resumeData, {
         targetRole,
@@ -390,6 +445,7 @@ router.post(
         ok: true,
         groups: result.groups,
         note: result.note,
+        source: 'ai',
         aiUsage,
       });
     } catch (err) {
@@ -407,6 +463,7 @@ const tailorSchema = z.object({
   resumeData: z.record(z.string(), z.unknown()),
   jobDescription: z.string().trim().min(30, 'Please paste a job description (at least 30 characters).').max(8000),
   targetRole: z.string().trim().max(150).optional(),
+  allowFallback: z.boolean().optional(),
 });
 
 router.post(
@@ -414,12 +471,20 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(tailorSchema),
-  enforceAiAccessAndQuota(),
+  enforceAiAccessAndQuota({}, { supportsDeterministicFallback: true }),
   asyncHandler(async (req, res) => {
+    const { resumeData, jobDescription, targetRole = '' } = req.body;
+    if (req.useDeterministicFallback) {
+      const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
+      const det = tailorResumeDeterministic(resumeData, jobDescription, {
+        targetRole,
+        skillEvidence: extra.skillEvidence,
+      });
+      return res.json({ ok: true, ...det, source: 'deterministic', llmAvailable: false, aiUsage: null });
+    }
     const slot = req.aiQuotaSlot;
     const disconnect = attachDisconnectAbort(res);
     try {
-      const { resumeData, jobDescription, targetRole = '' } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
       const result = await tailorResumeToJob(resumeData, jobDescription, {
         targetRole,
@@ -435,7 +500,7 @@ router.post(
         completionTokens: result._meta?.usage?.completionTokens || 0,
       });
       const { _meta, ...payload } = result;
-      res.json({ ok: true, ...payload, aiUsage });
+      res.json({ ok: true, ...payload, source: 'ai', aiUsage });
     } catch (err) {
       if (disconnect.signal.aborted && !res.headersSent) return;
       throw err;
@@ -450,6 +515,7 @@ router.post(
 const atsSchema = z.object({
   resumeData: z.record(z.string(), z.unknown()),
   jobDescription: z.string().max(8000).optional(),
+  allowFallback: z.boolean().optional(),
 });
 
 router.post(
@@ -457,12 +523,26 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(atsSchema),
-  enforceAiAccessAndQuota(),
+  enforceAiAccessAndQuota({}, { supportsDeterministicFallback: true }),
   asyncHandler(async (req, res) => {
+    const { resumeData, jobDescription = '' } = req.body;
+    if (req.useDeterministicFallback) {
+      const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
+      const diagnostic = analyzeResumeDeterministic(resumeData, jobDescription, {
+        skillEvidence: extra.skillEvidence,
+      });
+      return res.json({
+        ok: true,
+        report: diagnostic,
+        ...diagnostic,
+        llmAvailable: false,
+        limitation: 'Deterministic ATS diagnostic active (no external LLM configured).',
+        aiUsage: null,
+      });
+    }
     const slot = req.aiQuotaSlot;
     const disconnect = attachDisconnectAbort(res);
     try {
-      const { resumeData, jobDescription = '' } = req.body;
       const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
       const analysis = await analyzeATS(resumeData, jobDescription, {
         skillEvidence: extra.skillEvidence,
@@ -491,6 +571,7 @@ router.post(
 // Generate summary endpoint
 const summarySchema = z.object({
   userProfile: z.record(z.string(), z.unknown()),
+  allowFallback: z.boolean().optional(),
 });
 
 router.post(
@@ -498,8 +579,21 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(summarySchema),
-  enforceAiAccessAndQuota(),
+  enforceAiAccessAndQuota({}, { supportsDeterministicFallback: true }),
   asyncHandler(async (req, res) => {
+    if (req.useDeterministicFallback) {
+      const extra = await loadBestEffortCareerContext(req.user.id, req.body.userProfile);
+      const det = generateSummaryDeterministic(enrichContextWithUser(req.body.userProfile, req.dbUser, extra));
+      return res.json({
+        ok: true,
+        summary: det.content,
+        rationale: det.rationale,
+        source: 'deterministic',
+        llmAvailable: false,
+        limitation: det.limitation,
+        aiUsage: null,
+      });
+    }
     const slot = req.aiQuotaSlot;
     const disconnect = attachDisconnectAbort(res);
     try {
@@ -514,7 +608,7 @@ router.post(
         promptTokens: result.usage?.promptTokens || 0,
         completionTokens: result.usage?.completionTokens || 0,
       });
-      res.json({ ok: true, summary: result.content, rationale: result.rationale, aiUsage });
+      res.json({ ok: true, summary: result.content, rationale: result.rationale, source: 'ai', aiUsage });
     } catch (err) {
       if (disconnect.signal.aborted && !res.headersSent) return;
       throw err;
@@ -534,6 +628,7 @@ const coverLetterGenSchema = z.object({
   hiringManager: z.string().trim().max(120).optional(),
   tone: z.enum(['professional', 'enthusiastic', 'concise', 'executive']).default('professional'),
   additionalNotes: z.string().max(800).optional(),
+  allowFallback: z.boolean().optional(),
 });
 
 router.post(
@@ -541,8 +636,23 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(coverLetterGenSchema),
-  enforceAiAccessAndQuota(),
+  enforceAiAccessAndQuota({}, { supportsDeterministicFallback: true }),
   asyncHandler(async (req, res) => {
+    if (req.useDeterministicFallback) {
+      const extra = await loadBestEffortCareerContext(req.user.id, req.body.resumeData);
+      const det = generateCoverLetterDeterministic(req.body.resumeData, {
+        ...req.body,
+        skillEvidence: extra.skillEvidence,
+      });
+      return res.json({
+        ok: true,
+        coverLetter: det,
+        source: 'deterministic',
+        llmAvailable: false,
+        limitation: det.limitation,
+        aiUsage: null,
+      });
+    }
     const slot = req.aiQuotaSlot;
     const disconnect = attachDisconnectAbort(res);
     try {
@@ -561,7 +671,7 @@ router.post(
         completionTokens: result._meta?.usage?.completionTokens || 0,
       });
       const { _meta, ...payload } = result;
-      res.json({ ok: true, coverLetter: payload, aiUsage });
+      res.json({ ok: true, coverLetter: payload, source: 'ai', aiUsage });
     } catch (err) {
       if (disconnect.signal.aborted && !res.headersSent) return;
       throw err;
@@ -686,6 +796,7 @@ router.delete(
 const metricsSchema = z.object({
   role: z.string().trim().min(1).max(120),
   industry: z.string().trim().max(120).optional(),
+  allowFallback: z.boolean().optional(),
 });
 
 router.post(
@@ -693,12 +804,25 @@ router.post(
   authMiddleware,
   aiLimiter,
   validateBody(metricsSchema),
-  enforceAiAccessAndQuota(),
+  enforceAiAccessAndQuota({}, { supportsDeterministicFallback: true }),
   asyncHandler(async (req, res) => {
+    const { role, industry = 'technology' } = req.body;
+    if (req.useDeterministicFallback) {
+      const det = suggestMetricsDeterministic(role, industry);
+      return res.json({
+        ok: true,
+        metrics: det.content,
+        role,
+        industry,
+        source: 'deterministic',
+        llmAvailable: false,
+        limitation: det.limitation,
+        aiUsage: null,
+      });
+    }
     const slot = req.aiQuotaSlot;
     const disconnect = attachDisconnectAbort(res);
     try {
-      const { role, industry = 'technology' } = req.body;
       const result = await suggestMetrics(role, industry, { signal: disconnect.signal });
       if (disconnect.signal.aborted || res.writableEnded) return;
       const aiUsage = await slot.commit({
@@ -707,7 +831,7 @@ router.post(
         promptTokens: result.usage?.promptTokens || 0,
         completionTokens: result.usage?.completionTokens || 0,
       });
-      res.json({ ok: true, metrics: result.content, role, industry, aiUsage });
+      res.json({ ok: true, metrics: result.content, role, industry, source: 'ai', aiUsage });
     } catch (err) {
       if (disconnect.signal.aborted && !res.headersSent) return;
       throw err;
@@ -715,6 +839,120 @@ router.post(
       disconnect.cleanup();
       slot?.release();
     }
+  })
+);
+
+// Zero-cost deterministic AI endpoints (always available, zero OpenAI dependency/quota)
+router.post(
+  '/deterministic/summary',
+  authMiddleware,
+  validateBody(summarySchema),
+  asyncHandler(async (req, res) => {
+    const dbUser = await loadActiveUser(req.user.id);
+    const extra = await loadBestEffortCareerContext(req.user.id, req.body.userProfile);
+    const det = generateSummaryDeterministic(enrichContextWithUser(req.body.userProfile, dbUser, extra));
+    res.json({
+      ok: true,
+      summary: det.content,
+      rationale: det.rationale,
+      source: 'deterministic',
+      llmAvailable: isAIConfigured(),
+      limitation: det.limitation,
+      aiUsage: null,
+    });
+  })
+);
+
+router.post(
+  '/deterministic/improve',
+  authMiddleware,
+  validateBody(improveSchema),
+  asyncHandler(async (req, res) => {
+    const dbUser = await loadActiveUser(req.user.id);
+    const { content, section, mode, context = {} } = req.body;
+    const extra = await loadBestEffortCareerContext(req.user.id, context);
+    const det = improveContentDeterministic(content, section, enrichContextWithUser(context, dbUser, extra), { mode });
+    res.json({
+      ok: true,
+      improved: det.content,
+      explanation: det.explanation,
+      changes: det.changes,
+      section,
+      mode,
+      source: 'deterministic',
+      llmAvailable: isAIConfigured(),
+      limitation: det.limitation,
+      aiUsage: null,
+    });
+  })
+);
+
+router.post(
+  '/deterministic/skills',
+  authMiddleware,
+  validateBody(skillsSchema),
+  asyncHandler(async (req, res) => {
+    await loadActiveUser(req.user.id);
+    const { resumeData, targetRole = '', jobDescription = '' } = req.body;
+    const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
+    const det = suggestSkillsDeterministic(resumeData, {
+      targetRole,
+      jobDescription,
+      skillEvidence: extra.skillEvidence,
+    });
+    res.json({
+      ok: true,
+      groups: det.groups,
+      note: det.note,
+      source: 'deterministic',
+      llmAvailable: isAIConfigured(),
+      limitation: det.limitation,
+      aiUsage: null,
+    });
+  })
+);
+
+router.post(
+  '/deterministic/tailor',
+  authMiddleware,
+  validateBody(tailorSchema),
+  asyncHandler(async (req, res) => {
+    await loadActiveUser(req.user.id);
+    const { resumeData, jobDescription, targetRole = '' } = req.body;
+    const extra = await loadBestEffortCareerContext(req.user.id, resumeData);
+    const det = tailorResumeDeterministic(resumeData, jobDescription, {
+      targetRole,
+      skillEvidence: extra.skillEvidence,
+    });
+    res.json({
+      ok: true,
+      ...det,
+      source: 'deterministic',
+      llmAvailable: isAIConfigured(),
+      aiUsage: null,
+    });
+  })
+);
+
+router.post(
+  '/deterministic/cover-letter',
+  authMiddleware,
+  validateBody(coverLetterGenSchema),
+  asyncHandler(async (req, res) => {
+    await loadActiveUser(req.user.id);
+    const extra = await loadBestEffortCareerContext(req.user.id, req.body.resumeData);
+    const det = generateCoverLetterDeterministic(req.body.resumeData, {
+      ...req.body,
+      skillEvidence: extra.skillEvidence,
+    });
+    res.json({
+      ok: true,
+      coverLetter: det,
+      source: 'deterministic',
+      llmAvailable: isAIConfigured(),
+      limitation: det.limitation,
+      aiUsage: null,
+    });
   })
 );
 

@@ -1,6 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
+import { requireVerifiedEmail } from '../middleware/auth.js';
 import authMiddleware from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { uploadLimiter } from '../middleware/rateLimiters.js';
@@ -48,6 +49,7 @@ function detectImageType(buffer) {
 router.post(
   '/avatar',
   authMiddleware,
+  requireVerifiedEmail,
   uploadLimiter,
   upload.single('file'),
   asyncHandler(async (req, res) => {
@@ -88,10 +90,11 @@ router.post(
     });
 
     if (error) {
+      console.error('[storage:avatar] Upload failed:', error.message);
       throw new AppError({
         statusCode: 502,
         code: 'STORAGE_UPLOAD_FAILED',
-        message: `Failed to upload image to bucket "${bucket}": ${error.message}`,
+        message: 'Failed to upload profile image. Please try again.',
         expose: true,
       });
     }

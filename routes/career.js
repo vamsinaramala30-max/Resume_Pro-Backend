@@ -24,8 +24,9 @@ import {
   skillCatalog,
   skillCategories,
 } from '../lib/assessmentDb.js';
-import { isAccountActive } from '../utils/premium.js';
+import { isAccountActive, isActivePremium } from '../utils/premium.js';
 import { isAIConfigured, getConfiguredModel } from '../services/ai.service.js';
+import { generateInterviewPrepDeterministic } from '../services/deterministicAi.service.js';
 import { reserveAiQuotaSlot, isMissingUsageTableError } from '../services/aiQuota.service.js';
 import {
   collectSkillEvidence,
@@ -1283,6 +1284,26 @@ export function createCareerRouter(deps = {}) {
         });
       }
 
+      if (typeof repos.careerDocuments?.getStorageUsageByUser === 'function') {
+        const [usage, user] = await Promise.all([
+          repos.careerDocuments.getStorageUsageByUser(req.user.id),
+          repos.users?.findById ? repos.users.findById(req.user.id).catch(() => null) : null,
+        ]);
+        const isPro = isActivePremium(user);
+        const maxDocs = isPro ? 100 : 15;
+        const maxBytes = isPro ? 250 * 1024 * 1024 : 25 * 1024 * 1024;
+        if (usage.documentCount >= maxDocs || usage.totalBytes + req.file.buffer.length > maxBytes) {
+          throw new AppError({
+            statusCode: 413,
+            code: 'STORAGE_QUOTA_EXCEEDED',
+            message: isPro
+              ? 'Document storage quota reached (100 documents / 250 MB).'
+              : 'Free document storage limit reached (15 documents / 25 MB). Upgrade to Pro for higher storage.',
+            expose: true,
+          });
+        }
+      }
+
       const folderId = req.body?.folderId ? String(req.body.folderId).trim() : null;
       if (folderId) {
         await verifyFolderOwnership(folderId, req.user.id);
@@ -2223,15 +2244,17 @@ export function createCareerRouter(deps = {}) {
     company: z.string().trim().max(150).optional(),
     position: z.string().trim().max(150).optional(),
     stage: z.string().trim().max(60).optional().default('technical'),
+    allowFallback: z.boolean().optional(),
   });
 
-  // AI Interview Prep + Honest Skill & Experience Gaps (Phase 4 quota-enforced)
+  // AI Interview Prep + Honest Skill & Experience Gaps (Phase 4 quota-enforced; deterministic fallback when allowFallback=true)
   router.post(
     '/assistance/interview-prep',
     aiLimiter,
     validateBody(interviewPrepRequestSchema),
     asyncHandler(async (req, res) => {
-      if (!aiHelpers.isConfigured()) {
+      const configured = aiHelpers.isConfigured();
+      if (!configured && req.body?.allowFallback !== true) {
         throw new AppError({
           statusCode: 503,
           code: 'AI_UNAVAILABLE',
@@ -2286,6 +2309,24 @@ export function createCareerRouter(deps = {}) {
         ? normalizeResumePayload(resumeRow.payload, resumeRow.templateId || 'ats')
         : normalizeResumePayload({}, 'ats');
 
+      if (!configured && req.body?.allowFallback === true) {
+        const det = generateInterviewPrepDeterministic(resumePayload, {
+          jobDescription,
+          company,
+          position,
+          stage: req.body.stage,
+        });
+        return res.json({
+          ok: true,
+          resumeId: resumeRow?.id || null,
+          resumeTitle: resumeRow?.title || 'Career Profile Baseline',
+          ...det,
+          source: 'deterministic',
+          llmAvailable: false,
+          aiUsage: null,
+        });
+      }
+
       const slot = await aiHelpers.reserveQuota(dbUser);
       try {
         const prep = await aiHelpers.generateInterviewPrep(resumePayload, {
@@ -2308,6 +2349,7 @@ export function createCareerRouter(deps = {}) {
           resumeId: resumeRow?.id || null,
           resumeTitle: resumeRow?.title || 'Career Profile Baseline',
           ...cleanPrep,
+          source: 'ai',
           aiUsage,
         });
       } finally {

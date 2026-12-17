@@ -1,7 +1,7 @@
-import jwt from 'jsonwebtoken';
 import AppError from '../shared/errors/AppError.js';
 import { users } from '../lib/db.js';
 import { isAccountActive, normalizeRole } from '../utils/premium.js';
+import { verifyJwtToken } from '../services/authTokens.js';
 
 function getSecret() {
   const secret = process.env.JWT_SECRET;
@@ -17,7 +17,7 @@ function getSecret() {
 
 /**
  * Create an Express authentication middleware that verifies access JWTs,
- * ensures the user exists and is active, and attaches fresh role/user context.
+ * ensures the user exists and is active, validates tokenVersion, and attaches fresh role/user context.
  */
 export function createAuthMiddleware({ findUserById = (id) => users.findById(id) } = {}) {
   return async function authMiddleware(req, res, next) {
@@ -33,7 +33,7 @@ export function createAuthMiddleware({ findUserById = (id) => users.findById(id)
         });
       }
 
-      const decoded = jwt.verify(token, getSecret());
+      const decoded = verifyJwtToken(token, getSecret());
       if (decoded?.type === 'refresh') {
         throw new AppError({
           statusCode: 401,
@@ -63,6 +63,17 @@ export function createAuthMiddleware({ findUserById = (id) => users.findById(id)
         });
       }
 
+      const userTokenVersion = Number(user.tokenVersion ?? 0);
+      const tokenVersion = Number(decoded?.tokenVersion ?? 0);
+      if (userTokenVersion !== tokenVersion) {
+        throw new AppError({
+          statusCode: 401,
+          code: 'SESSION_REVOKED',
+          message: 'Session has been invalidated. Please sign in again.',
+          expose: true,
+        });
+      }
+
       if (!isAccountActive(user)) {
         throw new AppError({
           statusCode: 403,
@@ -77,6 +88,7 @@ export function createAuthMiddleware({ findUserById = (id) => users.findById(id)
         id: user.id,
         email: user.email,
         role: normalizeRole(user.role),
+        emailVerified: Boolean(user.emailVerified),
       };
       next();
     } catch (err) {
@@ -102,6 +114,21 @@ export function createAuthMiddleware({ findUserById = (id) => users.findById(id)
       );
     }
   };
+}
+
+export function requireVerifiedEmail(req, res, next) {
+  const user = req.dbUser;
+  if (!user || !user.emailVerified) {
+    return next(
+      new AppError({
+        statusCode: 403,
+        code: 'EMAIL_NOT_VERIFIED',
+        message: 'Please verify your email address before performing this action.',
+        expose: true,
+      })
+    );
+  }
+  return next();
 }
 
 export default createAuthMiddleware();

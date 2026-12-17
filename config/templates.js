@@ -18,7 +18,7 @@ export const TEMPLATE_CATALOG = [
   { id: 'modern', name: 'Modern Gradient Template', category: 'premium', premium: true, layout: 'two-column' },
   { id: 'royal', name: 'Royal Template', category: 'premium', premium: true, layout: 'two-column' },
   { id: 'luxury', name: 'Luxury Template', category: 'premium', premium: true, layout: 'two-column-left' },
-  { id: 'creative', name: 'Creative Portfolio Template', category: 'premium', premium: true, layout: 'two-column-sidebar' },
+  { id: 'creative', name: 'Creative Portfolio Template', category: 'premium', premium: true, layout: 'two-column-left' },
   { id: 'executive', name: 'Executive Template', category: 'premium', premium: true, layout: 'single-executive' },
   { id: 'sleek', name: 'Premium ATS Collection', category: 'premium', premium: true, layout: 'two-column' },
 ];

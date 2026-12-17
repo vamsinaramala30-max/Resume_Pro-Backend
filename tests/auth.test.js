@@ -321,7 +321,7 @@ test('full end-to-end authentication flow: signup, login, JWT validation, refres
   t.after(() => srv.close());
   const { request, repos } = srv;
 
-  // 1. Signup
+  // 1. Signup creates unverified account, sends verification OTP, and does NOT mint a session token
   const regRes = await request('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -335,15 +335,48 @@ test('full end-to-end authentication flow: signup, login, JWT validation, refres
   assert.equal(regRes.status, 201);
   const regBody = await regRes.json();
   assert.equal(regBody.ok, true);
-  assert.ok(regBody.token);
+  assert.equal(regBody.needsVerification, true);
+  assert.equal(regBody.token, undefined);
   assert.equal(regBody.user.email, 'aarav@example.com');
+  assert.equal(regBody.user.emailVerified, false);
   assert.equal(regBody.user.password, undefined);
   assert.equal(regBody.user.hasPassword, true);
   assert.equal(regBody.user.role, 'user');
 
-  const regCookie = extractRawCookieHeader(regRes, 'refreshToken');
-  const regCookieAttr = extractCookieAttributes(regRes, 'refreshToken');
-  assert.ok(regCookie, 'signup must set refreshToken cookie');
+  // Login blocked while email is unverified
+  const unverifiedLogin = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'aarav@example.com', password: 'Password123!' }),
+  });
+  assert.equal(unverifiedLogin.status, 403);
+
+  const regOtp = repos.sentEmails.findLast((e) => e.toEmail === 'aarav@example.com')?.otp;
+  assert.match(regOtp, /^\d{6}$/);
+  const regVerifyRes = await request('/api/auth/verify-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'aarav@example.com', otp: regOtp }),
+  });
+  assert.equal(regVerifyRes.status, 200);
+
+  // Now login issues access token + refresh cookie
+  const initialLoginRes = await request('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'aarav@example.com',
+      password: 'Password123!',
+      rememberMe: true,
+    }),
+  });
+  assert.equal(initialLoginRes.status, 200);
+  const initialLoginBody = await initialLoginRes.json();
+  assert.ok(initialLoginBody.token);
+
+  const regCookie = extractRawCookieHeader(initialLoginRes, 'refreshToken');
+  const regCookieAttr = extractCookieAttributes(initialLoginRes, 'refreshToken');
+  assert.ok(regCookie, 'login must set refreshToken cookie');
   assert.match(regCookieAttr, /HttpOnly/i);
 
   // Duplicate signup blocked
@@ -360,19 +393,19 @@ test('full end-to-end authentication flow: signup, login, JWT validation, refres
 
   // 2. Protected route & /me & RBAC as standard user
   const meRes = await request('/api/auth/me', {
-    headers: { Authorization: `Bearer ${regBody.token}` },
+    headers: { Authorization: `Bearer ${initialLoginBody.token}` },
   });
   assert.equal(meRes.status, 200);
   const meBody = await meRes.json();
   assert.equal(meBody.user.email, 'aarav@example.com');
 
   const adminDenied = await request('/api/admin/stats', {
-    headers: { Authorization: `Bearer ${regBody.token}` },
+    headers: { Authorization: `Bearer ${initialLoginBody.token}` },
   });
   assert.equal(adminDenied.status, 403);
 
   const premiumDenied = await request('/api/premium/data', {
-    headers: { Authorization: `Bearer ${regBody.token}` },
+    headers: { Authorization: `Bearer ${initialLoginBody.token}` },
   });
   assert.equal(premiumDenied.status, 403);
 
@@ -490,7 +523,11 @@ test('full end-to-end authentication flow: signup, login, JWT validation, refres
     body: JSON.stringify({ email: 'aarav@example.com' }),
   });
   assert.equal(failedForgot.status, 502);
-  assert.equal(repos.otpRows.size, 0, 'failed email send must roll back unsent OTP');
+  assert.equal(
+    Array.from(repos.otpRows.values()).filter((r) => r.tokenType === 'passwordReset' && !r.used).length,
+    0,
+    'failed email send must roll back unsent OTP'
+  );
 
   repos.setFailEmailSend(false);
   const forgotRes = await request('/api/auth/forgot-password', {
@@ -525,18 +562,23 @@ test('full end-to-end authentication flow: signup, login, JWT validation, refres
   assert.equal(loginAfterReset.status, 200);
   const { token: activeToken } = await loginAfterReset.json();
 
-  // 8. RBAC promotion & suspension enforced immediately by authMiddleware
+  // 8. RBAC promotion & Founder/Admin separation enforced immediately by authMiddleware
   await repos.users.update(regBody.user.id, { role: 'admin' });
   const adminAllowed = await request('/api/admin/stats', {
     headers: { Authorization: `Bearer ${activeToken}` },
   });
   assert.equal(adminAllowed.status, 200);
 
-  await repos.users.update(regBody.user.id, { role: 'owner' });
-  const ownerPremium = await request('/api/premium/data', {
+  // Founder lifetime user gets Premium access WITHOUT admin privileges
+  await repos.users.update(regBody.user.id, { role: 'user', isFounderLifetime: true, entitlementTier: 'FOUNDER' });
+  const founderPremium = await request('/api/premium/data', {
     headers: { Authorization: `Bearer ${activeToken}` },
   });
-  assert.equal(ownerPremium.status, 200);
+  assert.equal(founderPremium.status, 200);
+  const founderAdminDenied = await request('/api/admin/stats', {
+    headers: { Authorization: `Bearer ${activeToken}` },
+  });
+  assert.equal(founderAdminDenied.status, 403);
 
   await repos.users.update(regBody.user.id, { accountStatus: 'suspended' });
   const suspendedProtected = await request('/api/protected', {

@@ -168,10 +168,11 @@ export async function uploadProtectedDocument({
   });
 
   if (error) {
+    console.error('[careerDocument:upload] Storage error:', error.message);
     throw new AppError({
       statusCode: 503,
       code: 'DOCUMENT_STORAGE_UNAVAILABLE',
-      message: `Unable to store document in private bucket "${bucket}": ${error.message}`,
+      message: 'Unable to store document right now. Please try again.',
       expose: true,
     });
   }
@@ -238,10 +239,11 @@ export async function duplicateProtectedDocument({
   });
 
   if (error) {
+    console.error('[careerDocument:duplicate] Storage error:', error.message);
     throw new AppError({
       statusCode: 502,
       code: 'STORAGE_DUPLICATE_FAILED',
-      message: `Failed to copy document file: ${error.message}`,
+      message: 'Failed to copy document file. Please try again.',
       expose: true,
     });
   }
