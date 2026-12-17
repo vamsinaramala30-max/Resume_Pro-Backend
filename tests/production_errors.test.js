@@ -575,10 +575,13 @@ test('loadUserAssessmentSnapshot & GET /api/assessments/gate handle ASSESSMENT_M
   app.use(errorHandler);
 
   const request = createRequestClient(app);
-  const gateRes = await request('/api/assessments/gate');
-  const gateJson = await gateRes.json();
-  assert.equal(gateRes.status, 200);
-  assert.equal(gateJson.ok, true);
-  assert.equal(gateJson.migrationRequired, true);
-  assert.equal(gateJson.gate.unlocked, true);
+  for (const ep of ['/api/assessments/gate', '/api/assessments/catalog', '/api/assessments/dashboard', '/api/assessments/history']) {
+    const res = await request(ep);
+    const json = await res.json();
+    assert.equal(res.status, 200, `${ep} should not return 503`);
+    assert.equal(json.ok, true);
+    assert.equal(json.migrationRequired, true);
+    if (ep.endsWith('/gate')) assert.equal(json.gate.unlocked, true);
+    if (ep.endsWith('/catalog')) assert.ok(Array.isArray(json.skills) && json.skills.length > 0);
+  }
 });
