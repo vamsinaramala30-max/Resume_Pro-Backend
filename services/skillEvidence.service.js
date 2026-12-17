@@ -231,15 +231,17 @@ export function isUnconfiguredDbError(err) {
 }
 
 export function isMissingAssessmentSchemaError(err) {
-  const code = String(err?.code || '');
+  const code = String(err?.code || '').toUpperCase();
   const message = String(err?.message || '').toLowerCase();
   return (
+    code === 'ASSESSMENT_MIGRATION_REQUIRED' ||
     code === '42P01' ||
     code === '42703' ||
     code === 'PGRST205' ||
     code === 'PGRST204' ||
     message.includes('does not exist') ||
     message.includes('schema cache') ||
+    message.includes('skill assessment engine database tables') ||
     message.includes('user_skill_requirements') ||
     message.includes('assessment_results')
   );

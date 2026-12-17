@@ -63,7 +63,10 @@ import {
   buildAttemptComparisons,
 } from '../services/learningRoadmap.service.js';
 import { evaluateFirstResumeGate } from '../services/assessmentGate.service.js';
-import { collectSkillEvidence } from '../services/skillEvidence.service.js';
+import {
+  collectSkillEvidence,
+  isMissingAssessmentSchemaError,
+} from '../services/skillEvidence.service.js';
 import { generateCareerRecommendations } from '../services/careerAssistant.service.js';
 
 const EXPIRY_GRACE_MS = 15_000;
@@ -131,13 +134,39 @@ export function createAssessmentsRouter(deps = {}) {
     return { categories, skills, categoriesById, skillsById };
   }
 
-  async function loadUserGateContext(userId) {
+  async function loadUserGateContext(userId, { allowMissingAssessmentSchema = false } = {}) {
     const countFn = repos.resumes.countTotalHistoryByUserId || repos.resumes.countByUserId;
+    let migrationRequired = false;
+
+    const loadRequirements = async () => {
+      try {
+        return await repos.userSkillRequirements.listByUser(userId);
+      } catch (err) {
+        if (allowMissingAssessmentSchema && isMissingAssessmentSchemaError(err)) {
+          migrationRequired = true;
+          return [];
+        }
+        throw err;
+      }
+    };
+
+    const loadCatalogSafe = async () => {
+      try {
+        return await loadCatalogMaps();
+      } catch (err) {
+        if (allowMissingAssessmentSchema && isMissingAssessmentSchemaError(err)) {
+          migrationRequired = true;
+          return { categories: [], skills: [], categoriesById: new Map(), skillsById: new Map() };
+        }
+        throw err;
+      }
+    };
+
     const [careerProfile, requirements, existingResumesCount, catalog] = await Promise.all([
       repos.careerProfiles.findByUser(userId),
-      repos.userSkillRequirements.listByUser(userId),
+      loadRequirements(),
       countFn(userId),
-      loadCatalogMaps(),
+      loadCatalogSafe(),
     ]);
     const gate = evaluateFirstResumeGate({
       careerProfile,
@@ -145,7 +174,10 @@ export function createAssessmentsRouter(deps = {}) {
       existingResumesCount,
       skillsById: catalog.skillsById,
     });
-    return { careerProfile, requirements, existingResumesCount, catalog, gate };
+    if (migrationRequired) {
+      gate.migrationRequired = true;
+    }
+    return { careerProfile, requirements, existingResumesCount, catalog, gate, migrationRequired };
   }
 
   async function buildAttemptSessionPayload({ attempt, skill, savedResponses = [], resumed = false }) {
@@ -366,8 +398,10 @@ export function createAssessmentsRouter(deps = {}) {
     authMw,
     readLimiter,
     asyncHandler(async (req, res) => {
-      const { gate } = await loadUserGateContext(req.user.id);
-      res.json({ ok: true, gate });
+      const { gate, migrationRequired } = await loadUserGateContext(req.user.id, {
+        allowMissingAssessmentSchema: true,
+      });
+      res.json({ ok: true, migrationRequired: Boolean(migrationRequired), gate });
     })
   );
 

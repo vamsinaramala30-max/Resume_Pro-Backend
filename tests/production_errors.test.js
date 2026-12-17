@@ -23,6 +23,9 @@ import {
 } from '../services/aiQuota.service.js';
 import { createAiLimiter } from '../middleware/rateLimiters.js';
 import { createAiRouter } from '../routes/ai.js';
+import { createAssessmentsRouter } from '../routes/assessments.js';
+import { isMissingAssessmentSchemaError, loadUserAssessmentSnapshot } from '../services/skillEvidence.service.js';
+import AppError from '../shared/errors/AppError.js';
 import errorHandler from '../middleware/errorHandler.js';
 
 function createRequestClient(app) {
@@ -521,4 +524,61 @@ test('Error 2: /api/ai/chat isolates per-user rate limiters, enforces single act
   } finally {
     if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
   }
+});
+
+test('loadUserAssessmentSnapshot & GET /api/assessments/gate handle ASSESSMENT_MIGRATION_REQUIRED without 503 crashes', async () => {
+  const migrationErr = new AppError({
+    statusCode: 503,
+    code: 'ASSESSMENT_MIGRATION_REQUIRED',
+    message: 'Skill Assessment Engine database tables are not migrated yet.',
+    expose: true,
+  });
+
+  assert.equal(isMissingAssessmentSchemaError(migrationErr), true);
+
+  const snapshot = await loadUserAssessmentSnapshot('user-1', {
+    userSkillRequirements: {
+      listByUser: async () => {
+        throw migrationErr;
+      },
+    },
+    assessmentResults: { listByUser: async () => [] },
+    skillCatalog: { listActive: async () => [] },
+    skillCategories: { listActive: async () => [] },
+  });
+  assert.equal(snapshot.migration010Required, true);
+  assert.deepEqual(snapshot.requirements, []);
+
+  const app = express();
+  app.use(express.json());
+  app.use(
+    '/api/assessments',
+    createAssessmentsRouter({
+      authMiddleware: (req, _res, next) => {
+        req.user = { id: 'user-1', role: 'user' };
+        next();
+      },
+      assessmentReadLimiter: (_req, _res, next) => next(),
+      resumes: { countTotalHistoryByUserId: async () => 1, countByUserId: async () => 1 },
+      careerProfiles: { findByUser: async () => null },
+      userSkillRequirements: {
+        listByUser: async () => {
+          throw migrationErr;
+        },
+      },
+      skillCategories: { listActive: async () => { throw migrationErr; } },
+      skillCatalog: { listActive: async () => { throw migrationErr; } },
+      assessmentResults: { listByUser: async () => [] },
+      assessmentAttempts: { listByUser: async () => [] },
+    })
+  );
+  app.use(errorHandler);
+
+  const request = createRequestClient(app);
+  const gateRes = await request('/api/assessments/gate');
+  const gateJson = await gateRes.json();
+  assert.equal(gateRes.status, 200);
+  assert.equal(gateJson.ok, true);
+  assert.equal(gateJson.migrationRequired, true);
+  assert.equal(gateJson.gate.unlocked, true);
 });

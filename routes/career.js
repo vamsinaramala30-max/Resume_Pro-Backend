@@ -351,7 +351,8 @@ export function createCareerRouter(deps = {}) {
 
       res.json({
         ok: true,
-        migrationRequired,
+        migrationRequired: migrationRequired || Boolean(assessmentSnapshot?.migration010Required),
+        assessmentMigrationRequired: Boolean(assessmentSnapshot?.migration010Required),
         profile,
         profileCompleteness,
         stats: {
@@ -438,7 +439,12 @@ export function createCareerRouter(deps = {}) {
         skillEvidence,
         assessmentResults: assessmentSnapshot.results,
       });
-      res.json({ ok: true, recommendations, skillEvidence });
+      res.json({
+        ok: true,
+        assessmentMigrationRequired: Boolean(assessmentSnapshot?.migration010Required),
+        recommendations,
+        skillEvidence,
+      });
     })
   );
 
