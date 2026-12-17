@@ -75,11 +75,37 @@ export function createAdminRouter(deps = {}) {
         throw new AppError({ statusCode: 404, code: 'USER_NOT_FOUND', message: 'User not found', expose: true });
       }
 
+      const founderUserId = String(process.env.FOUNDER_USER_ID || '').trim();
+      if (!founderUserId) {
+        throw new AppError({
+          statusCode: 503,
+          code: 'FOUNDER_NOT_CONFIGURED',
+          message: 'Founder provisioning is unavailable until FOUNDER_USER_ID is configured privately.',
+          expose: true,
+        });
+      }
+      if (targetUser.id !== founderUserId) {
+        throw new AppError({
+          statusCode: 403,
+          code: 'FOUNDER_TARGET_NOT_ALLOWED',
+          message: 'Founder entitlement can only be managed for the configured owner account.',
+          expose: true,
+        });
+      }
+
       const nowIso = new Date().toISOString();
       const { granted, reason } = req.body;
 
       let patch;
       if (granted) {
+        if (!targetUser.emailVerified) {
+          throw new AppError({
+            statusCode: 403,
+            code: 'FOUNDER_EMAIL_NOT_VERIFIED',
+            message: 'Founder entitlement requires a verified owner account.',
+            expose: true,
+          });
+        }
         patch = {
           isFounderLifetime: true,
           entitlementTier: 'FOUNDER',

@@ -38,12 +38,14 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
-      - key: RAZORPAY_CURRENCY
-        value: INR
-      - key: PRO_MONTHLY_PRICE_PAISE
-        value: "99900"
-      - key: PRO_YEARLY_PRICE_PAISE
-        value: "799900"
+      - key: PAYMENTS_ENABLED
+        value: "false"
+      - key: RAZORPAY_MODE
+        value: test
+      - key: RAZORPAY_LIVE_BILLING_APPROVED
+        value: "false"
+      - key: FOUNDER_USER_ID
+        sync: false
       - key: MAX_FREE_RESUMES
         value: "3"
       - key: FREE_AI_DAILY_LIMIT

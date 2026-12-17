@@ -1,114 +1,134 @@
-// Canonical subscription plans, pricing (INR primary, configurable), and entitlements
+// Canonical subscription plans, fixed INR prices, and entitlements
 
 function toPositiveInt(value, fallback) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
 
-const CURRENCY_META = {
-  INR: { symbol: '₹', locale: 'en-IN', minorUnitFactor: 100 },
-  USD: { symbol: '$', locale: 'en-US', minorUnitFactor: 100 },
-  EUR: { symbol: '€', locale: 'en-IE', minorUnitFactor: 100 },
-  GBP: { symbol: '£', locale: 'en-GB', minorUnitFactor: 100 },
-};
-
 export function getBillingConfig() {
-  const currency = (process.env.RAZORPAY_CURRENCY || 'INR').trim().toUpperCase();
-  const meta = CURRENCY_META[currency] || { symbol: `${currency} `, locale: 'en-US', minorUnitFactor: 100 };
-
-  const proMonthlyPaise = toPositiveInt(
-    process.env.PRO_MONTHLY_PRICE_PAISE || process.env.PRO_PRICE_PAISE,
-    99900
-  );
-  const proYearlyPaise = toPositiveInt(process.env.PRO_YEARLY_PRICE_PAISE, 799900);
+  const currency = 'INR';
+  const symbol = '₹';
+  const minorUnitFactor = 100;
+  const freeResumeLimit = toPositiveInt(process.env.MAX_FREE_RESUMES, 3);
+  const freeAiLimit = toPositiveInt(process.env.FREE_AI_DAILY_LIMIT, 10);
+  const premiumAiLimit = toPositiveInt(process.env.PRO_AI_DAILY_LIMIT, 150);
 
   return {
     currency,
-    symbol: meta.symbol,
-    locale: meta.locale,
-    minorUnitFactor: meta.minorUnitFactor,
+    symbol,
+    locale: 'en-IN',
+    minorUnitFactor,
     limits: {
-      freeMaxResumes: toPositiveInt(process.env.MAX_FREE_RESUMES, 3),
-      freeAiDailyLimit: toPositiveInt(process.env.FREE_AI_DAILY_LIMIT, 10),
-      proAiDailyLimit: toPositiveInt(process.env.PRO_AI_DAILY_LIMIT, 150),
+      freeMaxResumes: freeResumeLimit,
+      freeAiDailyLimit: freeAiLimit,
+      proAiDailyLimit: premiumAiLimit,
     },
     plans: {
       FREE: {
         id: 'FREE',
         dbPlan: 'FREE',
-        name: 'Starter',
+        name: 'Free',
         billingCycle: 'forever',
         durationDays: null,
         amountMinor: 0,
         amountMajor: 0,
         currency,
-        symbol: meta.symbol,
-        description: 'Build clean ATS-ready resumes and export PDFs.',
+        symbol,
+        purchasable: false,
+        description: 'Free resume building with ATS-safe templates and exports.',
         entitlements: {
-          maxResumes: toPositiveInt(process.env.MAX_FREE_RESUMES, 3),
-          aiDailyLimit: toPositiveInt(process.env.FREE_AI_DAILY_LIMIT, 10),
+          maxResumes: freeResumeLimit,
+          aiDailyLimit: freeAiLimit,
           premiumTemplates: false,
           versionHistory: false,
           priorityAi: false,
         },
         features: [
-          `Up to ${toPositiveInt(process.env.MAX_FREE_RESUMES, 3)} cloud-saved resumes`,
-          '3 ATS-safe Free templates',
+          `Up to ${freeResumeLimit} cloud-saved resumes`,
+          'Free ATS-safe templates',
           'Live split-screen A4 preview',
-          'PDF & print export',
-          `${toPositiveInt(process.env.FREE_AI_DAILY_LIMIT, 10)} AI assistant requests/day`,
+          'PDF and print export',
+          `${freeAiLimit} AI assistant requests per day`,
         ],
       },
       PRO_MONTHLY: {
         id: 'PRO_MONTHLY',
         dbPlan: 'PRO',
-        name: 'Pro Monthly',
+        name: 'Premium Monthly',
         billingCycle: 'monthly',
         durationDays: 30,
-        amountMinor: proMonthlyPaise,
-        amountMajor: Math.round((proMonthlyPaise / meta.minorUnitFactor) * 100) / 100,
+        amountMinor: 4900,
+        amountMajor: 49,
         currency,
-        symbol: meta.symbol,
+        symbol,
+        purchasable: true,
         popular: true,
-        description: 'Full template library, higher AI limits, and version snapshots.',
+        description: 'Premium access for 30 days. This one-time purchase does not auto-renew.',
         entitlements: {
           maxResumes: null,
-          aiDailyLimit: toPositiveInt(process.env.PRO_AI_DAILY_LIMIT, 150),
+          aiDailyLimit: premiumAiLimit,
           premiumTemplates: true,
           versionHistory: true,
           priorityAi: true,
         },
         features: [
-          'Unlimited cloud resumes & duplicates',
-          'All 9 Free + Premium templates',
-          `${toPositiveInt(process.env.PRO_AI_DAILY_LIMIT, 150)} AI requests/day`,
-          'Resume version snapshots & restore',
-          'AI summary, bullet rewrite & ATS analysis',
+          'Unlimited cloud-saved resumes',
+          'All Free and Premium templates',
+          `${premiumAiLimit} AI assistant requests per day`,
+          'Resume version snapshots and restore',
+          'Premium writing and career tools',
         ],
       },
       PRO_YEARLY: {
         id: 'PRO_YEARLY',
         dbPlan: 'PRO',
-        name: 'Pro Yearly',
+        name: 'Premium Yearly',
         billingCycle: 'yearly',
         durationDays: 365,
-        amountMinor: proYearlyPaise,
-        amountMajor: Math.round((proYearlyPaise / meta.minorUnitFactor) * 100) / 100,
+        amountMinor: 49900,
+        amountMajor: 499,
         currency,
-        symbol: meta.symbol,
-        description: 'Best value for year-round job search and career growth.',
+        symbol,
+        purchasable: true,
+        description: 'Premium access for 365 days. This one-time purchase does not auto-renew.',
         entitlements: {
           maxResumes: null,
-          aiDailyLimit: toPositiveInt(process.env.PRO_AI_DAILY_LIMIT, 150),
+          aiDailyLimit: premiumAiLimit,
           premiumTemplates: true,
           versionHistory: true,
           priorityAi: true,
         },
         features: [
-          'Everything in Pro Monthly for 12 months',
-          '33% savings vs monthly billing',
-          'Unlimited cloud resumes & version history',
-          'Priority support',
+          'Everything in Premium Monthly for 365 days',
+          'Unlimited cloud-saved resumes',
+          'All Free and Premium templates',
+          `${premiumAiLimit} AI assistant requests per day`,
+          'Resume version snapshots and restore',
+        ],
+      },
+      FOUNDER: {
+        id: 'FOUNDER',
+        dbPlan: 'PRO',
+        name: 'Founder Premium',
+        billingCycle: 'lifetime',
+        durationDays: null,
+        amountMinor: 0,
+        amountMajor: 0,
+        currency,
+        symbol,
+        purchasable: false,
+        description: 'Owner-only lifetime Premium entitlement. Not available for purchase.',
+        entitlements: {
+          maxResumes: null,
+          aiDailyLimit: premiumAiLimit,
+          premiumTemplates: true,
+          versionHistory: true,
+          priorityAi: true,
+        },
+        features: [
+          'All Premium features for life',
+          'Owner account only',
+          'No administrator privileges',
         ],
       },
     },

@@ -14,9 +14,25 @@ function isPlaceholderSecret(val) {
 
 // Razorpay is optional - payment features will be disabled if not configured.
 export function isRazorpayConfigured() {
+  const enabled = String(process.env.PAYMENTS_ENABLED || '').trim().toLowerCase() === 'true';
+  const mode = String(process.env.RAZORPAY_MODE || 'test').trim().toLowerCase();
+  const keyId = String(process.env.RAZORPAY_KEY_ID || '').trim();
+  const keySecret = String(process.env.RAZORPAY_KEY_SECRET || '').trim();
+  const webhookSecret = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  const keyPrefixMatches = mode === 'test'
+    ? keyId.startsWith('rzp_test_')
+    : mode === 'live' && keyId.startsWith('rzp_live_');
+  const liveApproved =
+    mode !== 'live' ||
+    String(process.env.RAZORPAY_LIVE_BILLING_APPROVED || '').trim().toLowerCase() === 'true';
+
   return (
-    !isPlaceholderSecret(process.env.RAZORPAY_KEY_ID) &&
-    !isPlaceholderSecret(process.env.RAZORPAY_KEY_SECRET)
+    enabled &&
+    keyPrefixMatches &&
+    liveApproved &&
+    !isPlaceholderSecret(keyId) &&
+    !isPlaceholderSecret(keySecret) &&
+    !isPlaceholderSecret(webhookSecret)
   );
 }
 
@@ -36,5 +52,3 @@ export function getRazorpayWebhookSecret() {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET || "";
   return isPlaceholderSecret(secret) ? "" : secret.trim();
 }
-
-

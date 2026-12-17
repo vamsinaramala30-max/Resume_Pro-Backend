@@ -378,8 +378,8 @@ jobs:
         run: |
           {
             echo "### Isolated PostgreSQL 16 Migration Verification"
-            echo "- Initial application (\`001..012\`): \`${MIGRATIONS_OUTCOME}\`"
-            echo "- Idempotent replay (\`003..012\` + invariants): \`${REPLAY_OUTCOME}\`"
+            echo "- Initial application (all numbered SQL migrations): \`${MIGRATIONS_OUTCOME}\`"
+            echo "- Idempotent replay (\`003+\` + seeded-catalog invariants): \`${REPLAY_OUTCOME}\`"
             echo "- Executed strictly against an ephemeral \`postgres:16-alpine\` test container."
             echo "- Zero production credentials or production databases were used."
           } >> "$GITHUB_STEP_SUMMARY"

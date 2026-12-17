@@ -43,6 +43,7 @@ export function normalizePlan(plan) {
 export function getEntitlementTier(user) {
   if (!user) return 'FREE';
   if (isFounderUser(user)) return 'FOUNDER';
+  if (!isActivePremium(user)) return 'FREE';
   const tier = String(user.entitlementTier || '').trim().toUpperCase();
   if (['PRO_MONTHLY', 'PRO_YEARLY', 'PRO', 'TEAM'].includes(tier)) return tier;
   const plan = normalizePlan(user.plan);
@@ -53,12 +54,31 @@ export function getEntitlementTier(user) {
 export function getEffectivePlan(user) {
   if (!user) return 'FREE';
   if (isFounderUser(user)) return 'FOUNDER';
-  return normalizePlan(user.plan);
+  return isActivePremium(user) ? normalizePlan(user.plan) : 'FREE';
 }
 
 export function getEffectiveSubscriptionStatus(user) {
   if (!user) return 'inactive';
   if (isFounderUser(user)) return 'active';
+  const plan = normalizePlan(user.plan);
+  const startDate = user.subscriptionStartDate ? new Date(user.subscriptionStartDate).getTime() : null;
+  const endDate = user.subscriptionEndDate ? new Date(user.subscriptionEndDate).getTime() : null;
+  if (
+    ['PRO', 'TEAM'].includes(plan) &&
+    startDate !== null &&
+    Number.isFinite(startDate) &&
+    startDate > Date.now()
+  ) {
+    return 'pending';
+  }
+  if (
+    ['PRO', 'TEAM'].includes(plan) &&
+    endDate !== null &&
+    Number.isFinite(endDate) &&
+    endDate <= Date.now()
+  ) {
+    return 'expired';
+  }
   return String(user.subscriptionStatus || 'inactive').trim().toLowerCase();
 }
 
@@ -66,7 +86,7 @@ export function isActivePremium(user) {
   if (!user || !isAccountActive(user)) return false;
   if (isFounderUser(user)) return true;
 
-  const plan = getEffectivePlan(user);
+  const plan = normalizePlan(user.plan);
   const status = getEffectiveSubscriptionStatus(user);
   if (!['PRO', 'TEAM'].includes(plan)) return false;
   if (!['active', 'canceled'].includes(status)) return false;
@@ -75,6 +95,11 @@ export function isActivePremium(user) {
     const end = new Date(user.subscriptionEndDate);
     if (Number.isNaN(end.getTime())) return false;
     return end.getTime() > Date.now();
+  }
+
+  if (user.subscriptionStartDate) {
+    const start = new Date(user.subscriptionStartDate);
+    if (Number.isNaN(start.getTime()) || start.getTime() > Date.now()) return false;
   }
 
   // Only active (non-canceled) manual grants without an end date remain active
@@ -104,13 +129,14 @@ export function getEffectiveUserResponse(user) {
     profession: user.profession || '',
     avatar: user.avatar || null,
     provider: user.provider || 'email',
-    plan: getEffectivePlan(user),
-    entitlementTier: getEntitlementTier(user),
+    plan: founder ? 'FOUNDER' : premium ? getEffectivePlan(user) : 'FREE',
+    entitlementTier: founder ? 'FOUNDER' : premium ? getEntitlementTier(user) : 'FREE',
     isFounder: founder,
     isFounderLifetime: founder,
     subscriptionStatus: getEffectiveSubscriptionStatus(user),
     subscriptionStartDate: user.subscriptionStartDate || null,
     subscriptionEndDate: founder ? null : (user.subscriptionEndDate || null),
+    cancelAtPeriodEnd: founder ? false : Boolean(user.cancelAtPeriodEnd),
     isPremium: premium,
     isAdmin: role === 'admin',
     role,
