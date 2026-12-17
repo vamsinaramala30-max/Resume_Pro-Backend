@@ -504,8 +504,11 @@ export function createCareerRouter(deps = {}) {
         primaryTargetRole: candidateProfile?.primaryTargetRole ?? existing?.primaryTargetRole ?? '',
         educationLevel: candidateProfile?.educationLevel ?? existing?.educationLevel ?? '',
         experienceLevel: candidateProfile?.experienceLevel ?? existing?.experienceLevel ?? '',
+        preferredDifficulty: candidateProfile?.preferredDifficulty ?? existing?.preferredDifficulty ?? '',
         // Onboarding & resume-unlock timestamps are server-managed exclusively by assessments routes.
+        discoveryStatus: existing?.discoveryStatus ?? 'not_started',
         onboardingCompletedAt: existing?.onboardingCompletedAt ?? null,
+        onboardingSkippedAt: existing?.onboardingSkippedAt ?? null,
         firstResumeUnlockedAt: existing?.firstResumeUnlockedAt ?? null,
       },
       null

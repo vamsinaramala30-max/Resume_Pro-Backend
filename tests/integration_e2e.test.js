@@ -650,22 +650,39 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
   assert.equal(legacyEdit.status, 200);
   assert.equal(legacyEdit.body.resume.title, 'Legacy Backend CV Updated');
 
-  // 2. New user is blocked from creating resumes by backend gate before onboarding/assessments
+  // 2. New user can skip discovery & create resumes immediately without compulsory assessment gate
   const gateBefore = await ctx.request('/api/resume/gate', { userId: freeUserId });
   assert.equal(gateBefore.status, 200);
-  assert.equal(gateBefore.body.gate.unlocked, false);
+  assert.equal(gateBefore.body.gate.unlocked, true);
+  assert.equal(gateBefore.body.gate.optionalRecommendation, true);
 
-  const blockedBefore = await ctx.request('/api/resume', {
+  const skipUserId = uuidv4();
+  ctx.users.set(skipUserId, {
+    id: skipUserId,
+    name: 'Skipper Dev',
+    email: 'skipper@example.com',
+    plan: 'free',
+    subscriptionStatus: 'inactive',
+    isPremium: false,
+    role: 'user',
+    status: 'active',
+  });
+  const skipOnboardingRes = await ctx.request('/api/assessments/onboarding/skip', {
     method: 'POST',
-    userId: freeUserId,
+    userId: skipUserId,
+  });
+  assert.equal(skipOnboardingRes.status, 200);
+  assert.equal(skipOnboardingRes.body.skipped, true);
+  const immediateResumeRes = await ctx.request('/api/resume', {
+    method: 'POST',
+    userId: skipUserId,
     body: {
-      title: 'Blocked Early Resume',
+      title: 'Immediate Resume After Skip',
       templateId: 'ats',
-      payload: { basics: { fullName: 'Asha Dev' } },
+      payload: { basics: { fullName: 'Skipper Dev' } },
     },
   });
-  assert.equal(blockedBefore.status, 403);
-  assert.equal(blockedBefore.body.error.code, 'SKILL_ASSESSMENT_REQUIRED');
+  assert.equal(immediateResumeRes.status, 201);
 
   const pythonSkill = ctx.enrichedCatalog.find((s) => s.slug === 'python');
   const sqlSkill = ctx.enrichedCatalog.find((s) => s.slug === 'sql');
@@ -687,19 +704,11 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
     },
   });
   assert.equal(onboardRes.status, 200);
-  assert.equal(onboardRes.body.gate.unlocked, false);
+  assert.equal(onboardRes.body.gate.unlocked, true);
   assert.equal(onboardRes.body.gate.requiredTotal, 2);
+  assert.equal(onboardRes.body.gate.pendingSkills.length, 2);
 
-  // Still blocked until assessments are passed
-  const blockedPending = await ctx.request('/api/resume', {
-    method: 'POST',
-    userId: freeUserId,
-    body: { title: 'Still Blocked', templateId: 'ats', payload: { basics: { fullName: 'Asha Dev' } } },
-  });
-  assert.equal(blockedPending.status, 403);
-  assert.equal(blockedPending.body.error.details.gate.pendingSkills.length, 2);
-
-  // 4. Fail Python once first (verifies weak topics + non-unlock on fail), then retake & pass Python + SQL
+  // 4. Fail Python once first (verifies weak topics + failed readiness status), then retake & pass Python + SQL
   const startPyFail = await ctx.request(`/api/assessments/skills/${pythonSkill.id}/start`, {
     method: 'POST',
     userId: freeUserId,
@@ -713,7 +722,7 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
   });
   assert.equal(submitPyFail.status, 200);
   assert.equal(submitPyFail.body.result.passed, false);
-  assert.equal(submitPyFail.body.gate.unlocked, false);
+  assert.equal(submitPyFail.body.gate.requiredFailed, 1);
 
   // Retake and pass Python with correct reference answers
   const reqPy = ctx.requirements.find((r) => r.userId === freeUserId && r.skillId === pythonSkill.id);
@@ -754,8 +763,7 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
   });
   assert.equal(submitPyPass.status, 200);
   assert.equal(submitPyPass.body.result.passed, true);
-  // SQL is still pending, so gate must still be locked
-  assert.equal(submitPyPass.body.gate.unlocked, false);
+  assert.equal(submitPyPass.body.gate.requiredPending, 1);
 
   // Start & pass SQL
   const startSqlPass = await ctx.request(`/api/assessments/skills/${sqlSkill.id}/start`, {

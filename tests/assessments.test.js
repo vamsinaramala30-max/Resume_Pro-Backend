@@ -805,47 +805,53 @@ test('End-to-End Flow: New User Gate -> Onboarding -> Failed Attempt -> Retake P
   assert.ok(catRes.body.skills.length >= 3);
   assert.ok(catRes.body.skills.every((s) => s.skillKind === 'non_technical'));
 
-  // 2. New user gate initially blocks resume creation on backend
+  // 2. New user is NOT blocked from creating resumes by assessment gate (optional discovery & skip flow)
   const initialGate = await request('GET', '/api/assessments/gate', { headers: hNew });
   assert.equal(initialGate.status, 200);
-  assert.equal(initialGate.body.gate.unlocked, false);
-  assert.equal(initialGate.body.gate.reason, 'ONBOARDING_REQUIRED');
+  assert.equal(initialGate.body.gate.unlocked, true);
+  assert.equal(initialGate.body.gate.optionalRecommendation, true);
+  assert.equal(initialGate.body.gate.discoveryStatus, 'not_started');
 
-  const blockedCreate = await request('POST', '/api/resume', {
+  const immediateCreate = await request('POST', '/api/resume', {
     headers: hNew,
     body: {
-      title: 'Blocked Early Resume Root',
+      title: 'Immediate Resume Root',
       templateId: 'classic',
       payload: { personal: { fullName: 'New Candidate', email: 'newuser@example.com' } },
       premium: false,
     },
   });
-  assert.equal(blockedCreate.status, 403);
-  assert.equal(blockedCreate.body.error.code, 'SKILL_ASSESSMENT_REQUIRED');
+  assert.equal(immediateCreate.status, 201);
 
-  const blockedSave = await request('POST', '/api/resume/save', {
+  const skipRes = await request('POST', '/api/assessments/onboarding/skip', { headers: hNew });
+  assert.equal(skipRes.status, 200);
+  assert.equal(skipRes.body.skipped, true);
+  assert.equal(skipRes.body.gate.discoveryStatus, 'skipped');
+  assert.equal(skipRes.body.gate.unlocked, true);
+
+  // Verify skipping onboarding never grants premium or admin privileges
+  const proCreateAttempt = await request('POST', '/api/resume/save-premium', {
     headers: hNew,
     body: {
-      title: 'Blocked Early Resume',
+      title: 'Unauthorized Pro Attempt',
       templateId: 'classic',
       payload: { personal: { fullName: 'New Candidate', email: 'newuser@example.com' } },
-      premium: false,
-    },
-  });
-  assert.equal(blockedSave.status, 403);
-  assert.equal(blockedSave.body.error.code, 'SKILL_ASSESSMENT_REQUIRED');
-
-  const blockedProSave = await request('POST', '/api/resume/save-premium', {
-    headers: { 'x-test-user-id': 'user-new-pro' },
-    body: {
-      title: 'Blocked Pro Resume',
-      templateId: 'classic',
-      payload: { personal: { fullName: 'New Pro Candidate', email: 'newpro@example.com' } },
       premium: true,
     },
   });
-  assert.equal(blockedProSave.status, 403);
-  assert.equal(blockedProSave.body.error.code, 'SKILL_ASSESSMENT_REQUIRED');
+  assert.equal(proCreateAttempt.status, 403);
+  assert.equal(proCreateAttempt.body.error.code, 'PREMIUM_REQUIRED');
+
+  const nonAdminCheck = await request('POST', '/api/assessments/admin/skills', {
+    headers: hNew,
+    body: {
+      categoryId: SKILL_CATEGORIES[0].id,
+      slug: 'skip-priv-check',
+      name: 'Privilege Check',
+      topics: [{ slug: 't1', name: 'Topic 1' }],
+    },
+  });
+  assert.equal(nonAdminCheck.status, 403);
 
   // 3. Complete Career Onboarding with Python (technical) and Communication (non-technical)
   const pythonSkill = SKILL_CATALOG.find((s) => s.slug === 'python');
@@ -866,8 +872,8 @@ test('End-to-End Flow: New User Gate -> Onboarding -> Failed Attempt -> Retake P
   assert.equal(onboardRes.status, 200);
   assert.equal(onboardRes.body.onboarding.completed, true);
   assert.equal(onboardRes.body.requirements.length, 2);
-  assert.equal(onboardRes.body.gate.unlocked, false);
-  assert.equal(onboardRes.body.gate.reason, 'ASSESSMENT_PENDING');
+  assert.equal(onboardRes.body.gate.unlocked, true);
+  assert.equal(onboardRes.body.gate.requiredPending, 2);
 
   // Career profile synced as structured skill groups without overwriting existing user entries
   const cp = store.careerProfiles.get('user-new-1');
@@ -924,7 +930,8 @@ test('End-to-End Flow: New User Gate -> Onboarding -> Failed Attempt -> Retake P
   assert.equal(forgedFailSubmit.body.result.passed, false);
   assert.ok(forgedFailSubmit.body.result.scorePercent < 50);
   assert.equal(forgedFailSubmit.body.result.proficiencyLevel, 'Foundation');
-  assert.equal(forgedFailSubmit.body.gate.unlocked, false);
+  assert.equal(forgedFailSubmit.body.gate.unlocked, true);
+  assert.equal(forgedFailSubmit.body.gate.requiredFailed, 1);
 
   // Double submit is strictly idempotent
   const doubleSubmit = await request('POST', `/api/assessments/attempts/${attempt1Id}/submit`, {
@@ -954,8 +961,9 @@ test('End-to-End Flow: New User Gate -> Onboarding -> Failed Attempt -> Retake P
   assert.equal(submitPyPass.body.result.passed, true);
   assert.ok(submitPyPass.body.result.scorePercent >= 85);
   assert.equal(submitPyPass.body.result.proficiencyLevel, 'Advanced');
-  // Still 1 pending required skill (Communication) -> gate remains locked until all required onboarding assessments pass
-  assert.equal(submitPyPass.body.gate.unlocked, false);
+  // Communication still pending while resume creation stays unlocked
+  assert.equal(submitPyPass.body.gate.unlocked, true);
+  assert.equal(submitPyPass.body.gate.requiredPending, 1);
 
   // Pass Communication skill
   const startComm = await request('POST', `/api/assessments/skills/${commSkill.id}/start`, {

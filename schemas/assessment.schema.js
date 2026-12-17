@@ -35,39 +35,54 @@ export const onboardingSchema = z.object({
   careerObjective: z
     .string()
     .trim()
-    .min(15, 'Career objective must be at least 15 characters')
-    .max(1000, 'Career objective cannot exceed 1000 characters'),
+    .max(1000, 'Career objective cannot exceed 1000 characters')
+    .optional()
+    .default(''),
   primaryTargetRole: z
     .string()
     .trim()
-    .min(2, 'Target job role is required')
-    .max(120, 'Target job role cannot exceed 120 characters'),
+    .max(120, 'Target job role cannot exceed 120 characters')
+    .optional()
+    .default(''),
   targetRoles: z
     .array(z.string().trim().min(1).max(120))
     .max(12)
     .optional()
     .default([]),
-  educationLevel: z.enum(EDUCATION_LEVELS, {
-    message: 'Please select a valid education level',
-  }),
-  experienceLevel: z.enum(EXPERIENCE_LEVELS, {
-    message: 'Please select a valid experience level',
-  }),
+  careerInterests: z
+    .array(z.string().trim().min(1).max(100))
+    .max(20)
+    .optional()
+    .default([]),
+  educationLevel: z
+    .enum(['', ...EDUCATION_LEVELS], {
+      message: 'Please select a valid education level',
+    })
+    .optional()
+    .default(''),
+  experienceLevel: z
+    .enum(['', ...EXPERIENCE_LEVELS], {
+      message: 'Please select a valid experience level',
+    })
+    .optional()
+    .default(''),
   yearsExperience: z.number().int().min(0).max(60).nullable().optional(),
   selectedSkillIds: z
     .array(z.string().uuid('Invalid skill ID selected'))
-    .min(1, 'Select at least 1 skill to assess')
-    .max(12, 'You can select up to 12 skills at once'),
-  preferredDifficulty: z.enum(DIFFICULTY_MODES).optional().default('comprehensive'),
+    .max(20, 'You can select up to 20 skills at once')
+    .optional()
+    .default([]),
+  preferredDifficulty: z.enum(['', ...DIFFICULTY_MODES]).optional().default(''),
   syncToCareerProfile: z.boolean().optional().default(true),
+  skip: z.boolean().optional().default(false),
 });
 
 export const addSkillsSchema = z.object({
   skillIds: z
     .array(z.string().uuid('Invalid skill ID'))
     .min(1, 'Select at least 1 skill')
-    .max(12, 'Cannot add more than 12 skills at once'),
-  targetDifficulty: z.enum(DIFFICULTY_MODES).optional().default('comprehensive'),
+    .max(20, 'Cannot add more than 20 skills at once'),
+  targetDifficulty: z.enum(DIFFICULTY_MODES).optional(),
   syncToCareerProfile: z.boolean().optional().default(true),
 });
 
@@ -148,6 +163,46 @@ export const adminQuestionCreateSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+export const archiveSkillSchema = z.object({
+  isArchived: z.boolean().default(true),
+});
+
+export const updateSkillDifficultySchema = z.object({
+  targetDifficulty: z.enum(DIFFICULTY_MODES),
+});
+
+export const LEARNING_ACTIVITY_TYPES = [
+  'topic_review',
+  'practice_exercise',
+  'project_suggestion',
+  'interview_prep',
+  'resource',
+  'milestone',
+];
+
+export const activityKeyParamSchema = z.object({
+  activityKey: z.string().trim().min(2).max(160).regex(/^[a-zA-Z0-9:_.-]+$/, 'Invalid activity key'),
+});
+
+export const upsertLearningActivitySchema = z.object({
+  skillId: z.string().uuid().nullable().optional(),
+  topicSlug: z.string().trim().max(80).optional().default(''),
+  activityType: z.enum(LEARNING_ACTIVITY_TYPES).optional().default('topic_review'),
+  title: z.string().trim().min(2).max(240).optional(),
+  status: z.enum(['pending', 'in_progress', 'completed']).default('completed'),
+  notes: z.string().trim().max(1000).optional().default(''),
+});
+
+export const updateCareerGoalsSchema = z.object({
+  careerObjective: z.string().trim().max(800).optional(),
+  primaryTargetRole: z.string().trim().max(140).optional(),
+  targetRoles: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+  careerInterests: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+  experienceLevel: z.enum(['', 'student', 'entry', 'mid', 'senior', 'lead']).optional(),
+  educationLevel: z.enum(['', 'high_school', 'associate', 'bachelor', 'master', 'doctorate', 'bootcamp', 'other']).optional(),
+  preferredDifficulty: z.enum(['', ...DIFFICULTY_MODES]).optional(),
+});
+
 export function recommendDifficultyForExperience(experienceLevel = '') {
   switch (experienceLevel) {
     case 'student':
@@ -159,7 +214,7 @@ export function recommendDifficultyForExperience(experienceLevel = '') {
     case 'lead':
       return 'advanced';
     default:
-      return 'comprehensive';
+      return 'beginner';
   }
 }
 

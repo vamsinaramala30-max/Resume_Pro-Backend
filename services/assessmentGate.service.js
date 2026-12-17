@@ -1,11 +1,12 @@
 import AppError from '../shared/errors/AppError.js';
 
 /**
- * Evaluates whether an authenticated user has satisfied the Core Requirement:
- * "Every new user must complete the required skill assessment before creating their first resume."
+ * Evaluates an authenticated user's career discovery & assessment readiness status.
  *
- * Legacy / existing production users who already created 1+ resumes (or already have
- * `firstResumeUnlockedAt` recorded) remain unlocked cleanly.
+ * Stage 1 Upgrade:
+ * - Career discovery & assessments are OPTIONAL career-readiness recommendations.
+ * - Resume creation is ALWAYS unlocked immediately after registration (`unlocked: true`).
+ * - Existing user records, assessment progress, and historical unlocks are preserved.
  */
 export function evaluateFirstResumeGate({
   careerProfile = null,
@@ -15,9 +16,16 @@ export function evaluateFirstResumeGate({
 } = {}) {
   const safeResumesCount = Number(existingResumesCount) || 0;
   const onboardingCompleted = Boolean(careerProfile?.onboardingCompletedAt);
+  const onboardingSkipped = Boolean(careerProfile?.onboardingSkippedAt || careerProfile?.discoveryStatus === 'skipped');
   const firstResumeUnlockedAt = careerProfile?.firstResumeUnlockedAt || null;
+  const discoveryStatus = onboardingCompleted
+    ? 'completed'
+    : onboardingSkipped
+      ? 'skipped'
+      : 'not_started';
 
-  const requiredReqs = (requirements || []).filter((r) => r.isRequired !== false);
+  const activeReqs = (requirements || []).filter((r) => !r.isArchived);
+  const requiredReqs = activeReqs.filter((r) => r.isRequired !== false);
   const requiredCompleted = requiredReqs.filter((r) => r.status === 'completed');
   const requiredPending = requiredReqs.filter((r) => r.status === 'pending' || r.status === 'in_progress');
   const requiredFailed = requiredReqs.filter((r) => r.status === 'failed');
@@ -33,110 +41,48 @@ export function evaluateFirstResumeGate({
     };
   };
 
-  // Existing production users with saved resumes or already-earned gate unlock stay unlocked
-  if (safeResumesCount > 0) {
-    return {
-      unlocked: true,
-      reason: 'EXISTING_RESUME_OWNER',
-      message: 'Resume creation unlocked.',
-      existingResumesCount: safeResumesCount,
-      onboardingCompleted,
-      firstResumeUnlockedAt,
-      requiredTotal: requiredReqs.length,
-      requiredCompleted: requiredCompleted.length,
-      requiredPending: requiredPending.length,
-      requiredFailed: requiredFailed.length,
-      pendingSkills: requiredPending.map(formatSkillSummary),
-      failedSkills: requiredFailed.map(formatSkillSummary),
-    };
-  }
+  let reason = 'OPTIONAL_RECOMMENDATION';
+  let message =
+    'Resume Builder is ready to use immediately. Optional career discovery and skill assessments help identify gaps and personalize your roadmap.';
 
-  if (firstResumeUnlockedAt) {
-    return {
-      unlocked: true,
-      reason: 'ASSESSMENT_GATE_CLEARED',
-      message: 'Required skill assessment completed. You can create your first resume.',
-      existingResumesCount: safeResumesCount,
-      onboardingCompleted,
-      firstResumeUnlockedAt,
-      requiredTotal: requiredReqs.length,
-      requiredCompleted: requiredCompleted.length,
-      requiredPending: requiredPending.length,
-      requiredFailed: requiredFailed.length,
-      pendingSkills: requiredPending.map(formatSkillSummary),
-      failedSkills: requiredFailed.map(formatSkillSummary),
-    };
-  }
-
-  // New user with 0 resumes: must complete onboarding AND pass all required onboarding assessments
-  if (!onboardingCompleted) {
-    return {
-      unlocked: false,
-      reason: 'ONBOARDING_REQUIRED',
-      message: 'Complete career onboarding and your required skill assessment before creating your first resume.',
-      existingResumesCount: 0,
-      onboardingCompleted: false,
-      firstResumeUnlockedAt: null,
-      requiredTotal: requiredReqs.length,
-      requiredCompleted: requiredCompleted.length,
-      requiredPending: requiredPending.length,
-      requiredFailed: requiredFailed.length,
-      pendingSkills: requiredPending.map(formatSkillSummary),
-      failedSkills: requiredFailed.map(formatSkillSummary),
-    };
-  }
-
-  if (requiredReqs.length === 0) {
-    return {
-      unlocked: false,
-      reason: 'SKILL_SELECTION_REQUIRED',
-      message: 'Select at least one skill during onboarding and complete its assessment before creating your first resume.',
-      existingResumesCount: 0,
-      onboardingCompleted: true,
-      firstResumeUnlockedAt: null,
-      requiredTotal: 0,
-      requiredCompleted: 0,
-      requiredPending: 0,
-      requiredFailed: 0,
-      pendingSkills: [],
-      failedSkills: [],
-    };
-  }
-
-  if (requiredPending.length > 0 || requiredFailed.length > 0 || requiredCompleted.length < requiredReqs.length) {
+  if (safeResumesCount > 0 && requiredCompleted.length === 0 && !onboardingCompleted) {
+    reason = 'EXISTING_RESUME_OWNER';
+    message = 'Resume creation unlocked. Complete optional skill assessments anytime to validate your strengths.';
+  } else if (
+    firstResumeUnlockedAt ||
+    (onboardingCompleted && requiredReqs.length > 0 && requiredPending.length === 0 && requiredFailed.length === 0)
+  ) {
+    reason = 'ASSESSMENT_GATE_CLEARED';
+    message = 'All selected skill assessments completed! Your skill evidence and roadmap are active.';
+  } else if (onboardingSkipped && !onboardingCompleted) {
+    reason = 'ONBOARDING_SKIPPED';
+    message =
+      'Career discovery skipped for now. You can return anytime to assess skills and unlock personalized roadmaps.';
+  } else if (onboardingCompleted && (requiredPending.length > 0 || requiredFailed.length > 0)) {
     const remainingCount = requiredPending.length + requiredFailed.length;
-    return {
-      unlocked: false,
-      reason: requiredFailed.length > 0 && requiredPending.length === 0 ? 'ASSESSMENT_RETAKE_REQUIRED' : 'ASSESSMENT_PENDING',
-      message:
-        requiredFailed.length > 0 && requiredPending.length === 0
-          ? `Retake and pass ${requiredFailed.length} skill assessment${requiredFailed.length === 1 ? '' : 's'} to unlock resume creation.`
-          : `Complete ${remainingCount} remaining required skill assessment${remainingCount === 1 ? '' : 's'} to unlock your first resume.`,
-      existingResumesCount: 0,
-      onboardingCompleted: true,
-      firstResumeUnlockedAt: null,
-      requiredTotal: requiredReqs.length,
-      requiredCompleted: requiredCompleted.length,
-      requiredPending: requiredPending.length,
-      requiredFailed: requiredFailed.length,
-      pendingSkills: requiredPending.map(formatSkillSummary),
-      failedSkills: requiredFailed.map(formatSkillSummary),
-    };
+    reason = requiredFailed.length > 0 && requiredPending.length === 0 ? 'ASSESSMENT_RETAKE_RECOMMENDED' : 'ASSESSMENT_RECOMMENDED';
+    message =
+      requiredFailed.length > 0 && requiredPending.length === 0
+        ? `Optional recommendation: retake ${requiredFailed.length} skill assessment${requiredFailed.length === 1 ? '' : 's'} to strengthen your verified profile.`
+        : `Optional recommendation: complete ${remainingCount} pending skill assessment${remainingCount === 1 ? '' : 's'} to generate personalized learning feedback.`;
   }
 
   return {
     unlocked: true,
-    reason: 'ASSESSMENT_GATE_CLEARED',
-    message: 'All required skill assessments completed! Resume creation is unlocked.',
-    existingResumesCount: 0,
-    onboardingCompleted: true,
-    firstResumeUnlockedAt: null,
+    optionalRecommendation: true,
+    discoveryStatus,
+    reason,
+    message,
+    existingResumesCount: safeResumesCount,
+    onboardingCompleted,
+    onboardingSkipped,
+    firstResumeUnlockedAt,
     requiredTotal: requiredReqs.length,
     requiredCompleted: requiredCompleted.length,
-    requiredPending: 0,
-    requiredFailed: 0,
-    pendingSkills: [],
-    failedSkills: [],
+    requiredPending: requiredPending.length,
+    requiredFailed: requiredFailed.length,
+    pendingSkills: requiredPending.map(formatSkillSummary),
+    failedSkills: requiredFailed.map(formatSkillSummary),
   };
 }
 

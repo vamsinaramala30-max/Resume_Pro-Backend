@@ -25,12 +25,18 @@ import {
   assessmentAttemptQuestions,
   assessmentResponses,
   assessmentResults,
+  userSkillDifficultyProgress,
+  userLearningActivities,
 } from '../lib/assessmentDb.js';
 import {
   skillIdParamSchema,
   attemptIdParamSchema,
+  activityKeyParamSchema,
   onboardingSchema,
   addSkillsSchema,
+  updateSkillDifficultySchema,
+  upsertLearningActivitySchema,
+  updateCareerGoalsSchema,
   startAssessmentSchema,
   saveAnswersSchema,
   submitAssessmentSchema,
@@ -45,10 +51,17 @@ import {
   buildDetailedQuestionReview,
 } from '../services/assessmentScoring.service.js';
 import {
-  selectQuestionsForAttempt,
+  selectQuestionsWithMetadata,
+  buildAttemptQuestionItem,
+  computeDifficultyProgressForSkill,
+  recommendNextDifficultyLevel,
   mergeSelectedSkillsIntoCareerProfile,
   computeOverallAnalytics,
 } from '../services/assessment.service.js';
+import {
+  generateDeterministicLearningRoadmap,
+  buildAttemptComparisons,
+} from '../services/learningRoadmap.service.js';
 import { evaluateFirstResumeGate } from '../services/assessmentGate.service.js';
 import { collectSkillEvidence } from '../services/skillEvidence.service.js';
 import { generateCareerRecommendations } from '../services/careerAssistant.service.js';
@@ -78,6 +91,9 @@ async function safeRecordActivity(repo, payload) {
 }
 
 export function createAssessmentsRouter(deps = {}) {
+  const hasCustomMockRepos = Boolean(
+    deps.assessmentResults || deps.assessmentAttempts || deps.userSkillRequirements
+  );
   const repos = {
     resumes: deps.resumes || resumes,
     careerProfiles: deps.careerProfiles || careerProfiles,
@@ -91,6 +107,10 @@ export function createAssessmentsRouter(deps = {}) {
     assessmentAttemptQuestions: deps.assessmentAttemptQuestions || assessmentAttemptQuestions,
     assessmentResponses: deps.assessmentResponses || assessmentResponses,
     assessmentResults: deps.assessmentResults || assessmentResults,
+    userSkillDifficultyProgress:
+      deps.userSkillDifficultyProgress || (hasCustomMockRepos ? null : userSkillDifficultyProgress),
+    userLearningActivities:
+      deps.userLearningActivities || (hasCustomMockRepos ? null : userLearningActivities),
   };
   const authMw = deps.authMiddleware || authMiddleware;
   const adminMw = deps.adminMiddleware || adminMiddleware;
@@ -173,7 +193,11 @@ export function createAssessmentsRouter(deps = {}) {
         startedAt: attempt.startedAt,
         expiresAt: attempt.expiresAt,
         remainingSeconds: computeRemainingSeconds(attempt.expiresAt),
+        poolExhausted: Boolean(attempt?.metadata?.poolExhausted),
+        repeatWarning: Boolean(attempt?.metadata?.repeatWarning),
+        poolNotice: attempt?.metadata?.poolNotice || null,
       },
+      selectionMeta: attempt?.metadata || null,
       skill: {
         id: skill.id,
         slug: skill.slug,
@@ -283,7 +307,7 @@ export function createAssessmentsRouter(deps = {}) {
         ? committedResponses
         : evaluatedResponses;
     const finalResponsesMap = new Map(reviewResponses.map((r) => [r.questionId, r]));
-    const detailedReview = buildDetailedQuestionReview(orderedItems, finalResponsesMap, topicLookup);
+    const detailedReview = buildDetailedQuestionReview(orderedItems, finalResponsesMap, topicLookup, skill);
 
     const { gate } = await loadUserGateContext(userId);
 
@@ -347,32 +371,79 @@ export function createAssessmentsRouter(deps = {}) {
     })
   );
 
-  // ==================== 3. CAREER ONBOARDING ====================
+  // ==================== 3. CAREER ONBOARDING (OPTIONAL & SKIPPABLE) ====================
   router.get(
     '/onboarding',
     authMw,
     readLimiter,
     asyncHandler(async (req, res) => {
       const { careerProfile, requirements, catalog, gate } = await loadUserGateContext(req.user.id);
+      const recommendedDifficulty = recommendDifficultyForExperience(careerProfile?.experienceLevel || '');
 
       res.json({
         ok: true,
         onboarding: {
           completed: Boolean(careerProfile?.onboardingCompletedAt),
+          skipped: Boolean(careerProfile?.onboardingSkippedAt || careerProfile?.discoveryStatus === 'skipped'),
+          discoveryStatus: gate.discoveryStatus,
           completedAt: careerProfile?.onboardingCompletedAt || null,
+          skippedAt: careerProfile?.onboardingSkippedAt || null,
           careerObjective: careerProfile?.careerObjective || careerProfile?.summary || '',
           primaryTargetRole:
             careerProfile?.primaryTargetRole || careerProfile?.targetRoles?.[0] || careerProfile?.headline || '',
           targetRoles: careerProfile?.targetRoles || [],
+          careerInterests: careerProfile?.careerInterests || [],
           educationLevel: careerProfile?.educationLevel || '',
           experienceLevel: careerProfile?.experienceLevel || '',
           yearsExperience: careerProfile?.yearsExperience ?? null,
-          selectedSkillIds: requirements.map((r) => r.skillId),
-          recommendedDifficulty: recommendDifficultyForExperience(careerProfile?.experienceLevel || ''),
+          preferredDifficulty: careerProfile?.preferredDifficulty || recommendedDifficulty,
+          selectedSkillIds: requirements.filter((r) => !r.isArchived).map((r) => r.skillId),
+          recommendedDifficulty,
         },
         requirements,
         categories: catalog.categories,
         skills: catalog.skills,
+        gate,
+      });
+    })
+  );
+
+  router.post(
+    '/onboarding/skip',
+    authMw,
+    readLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = req.user.id;
+      let updatedProfile = null;
+      if (typeof repos.careerProfiles.skipOnboarding === 'function') {
+        updatedProfile = await repos.careerProfiles.skipOnboarding(userId);
+      } else {
+        const existing = await repos.careerProfiles.findByUser(userId);
+        updatedProfile = await repos.careerProfiles.upsert(userId, {
+          ...(existing || {}),
+          discoveryStatus: existing?.onboardingCompletedAt ? 'completed' : 'skipped',
+          onboardingSkippedAt: existing?.onboardingSkippedAt || new Date().toISOString(),
+        });
+      }
+
+      await safeRecordActivity(repos.careerActivities, {
+        userId,
+        activityType: 'career_onboarding_skipped',
+        entityType: 'career_profile',
+        entityId: updatedProfile?.id || userId,
+        title: 'Skipped career discovery to open Resume Builder',
+      });
+
+      const { gate } = await loadUserGateContext(userId);
+      res.json({
+        ok: true,
+        skipped: true,
+        onboarding: {
+          completed: Boolean(updatedProfile?.onboardingCompletedAt),
+          skipped: Boolean(updatedProfile?.onboardingSkippedAt || updatedProfile?.discoveryStatus === 'skipped'),
+          discoveryStatus: gate.discoveryStatus,
+          skippedAt: updatedProfile?.onboardingSkippedAt || null,
+        },
         gate,
       });
     })
@@ -386,10 +457,35 @@ export function createAssessmentsRouter(deps = {}) {
     asyncHandler(async (req, res) => {
       const userId = req.user.id;
       const body = req.body;
-      const uniqueSkillIds = Array.from(new Set(body.selectedSkillIds));
+      if (body.skip) {
+        const existing = await repos.careerProfiles.findByUser(userId);
+        const skippedProfile =
+          typeof repos.careerProfiles.skipOnboarding === 'function'
+            ? await repos.careerProfiles.skipOnboarding(userId)
+            : await repos.careerProfiles.upsert(userId, {
+                ...(existing || {}),
+                discoveryStatus: existing?.onboardingCompletedAt ? 'completed' : 'skipped',
+                onboardingSkippedAt: existing?.onboardingSkippedAt || new Date().toISOString(),
+              });
+        const { gate } = await loadUserGateContext(userId);
+        return res.json({
+          ok: true,
+          skipped: true,
+          onboarding: {
+            completed: Boolean(skippedProfile?.onboardingCompletedAt),
+            skipped: true,
+            discoveryStatus: gate.discoveryStatus,
+            skippedAt: skippedProfile?.onboardingSkippedAt || null,
+          },
+          requirements: await repos.userSkillRequirements.listByUser(userId),
+          gate,
+        });
+      }
+
+      const uniqueSkillIds = Array.from(new Set(body.selectedSkillIds || []));
 
       const [selectedSkills, catalog, existingProfile] = await Promise.all([
-        repos.skillCatalog.findByIds(uniqueSkillIds),
+        uniqueSkillIds.length ? repos.skillCatalog.findByIds(uniqueSkillIds) : Promise.resolve([]),
         loadCatalogMaps(),
         repos.careerProfiles.findByUser(userId),
       ]);
@@ -405,48 +501,70 @@ export function createAssessmentsRouter(deps = {}) {
         });
       }
 
+      const resolvedPrimaryRole = body.primaryTargetRole || existingProfile?.primaryTargetRole || '';
       const targetRoles = Array.from(
-        new Set([body.primaryTargetRole, ...(body.targetRoles || [])].filter(Boolean))
+        new Set([resolvedPrimaryRole, ...(body.targetRoles || [])].filter(Boolean))
       ).slice(0, 12);
+
+      const resolvedExperienceLevel = body.experienceLevel || existingProfile?.experienceLevel || '';
+      const resolvedEducationLevel = body.educationLevel || existingProfile?.educationLevel || '';
+      const resolvedObjective = body.careerObjective || existingProfile?.careerObjective || '';
+      const resolvedInterests = Array.from(
+        new Set([...(existingProfile?.careerInterests || []), ...(body.careerInterests || [])].filter(Boolean))
+      ).slice(0, 20);
+      const resolvedDifficulty =
+        body.preferredDifficulty ||
+        recommendDifficultyForExperience(resolvedExperienceLevel) ||
+        existingProfile?.preferredDifficulty ||
+        'beginner';
 
       const resolvedYears =
         body.yearsExperience !== undefined && body.yearsExperience !== null
           ? body.yearsExperience
-          : existingProfile?.yearsExperience ?? defaultYearsForExperienceLevel(body.experienceLevel);
+          : existingProfile?.yearsExperience ?? defaultYearsForExperienceLevel(resolvedExperienceLevel);
 
-      const nextProfileSkills = body.syncToCareerProfile
-        ? mergeSelectedSkillsIntoCareerProfile(existingProfile || {}, selectedSkills, catalog.categoriesById)
-        : existingProfile?.skills;
+      const nextProfileSkills =
+        body.syncToCareerProfile && selectedSkills.length > 0
+          ? mergeSelectedSkillsIntoCareerProfile(existingProfile || {}, selectedSkills, catalog.categoriesById)
+          : existingProfile?.skills;
 
       const updatedProfile = await repos.careerProfiles.upsertOnboarding(userId, {
-        careerObjective: body.careerObjective,
-        primaryTargetRole: body.primaryTargetRole,
+        careerObjective: resolvedObjective,
+        primaryTargetRole: resolvedPrimaryRole,
         targetRoles,
-        educationLevel: body.educationLevel,
-        experienceLevel: body.experienceLevel,
+        careerInterests: resolvedInterests,
+        educationLevel: resolvedEducationLevel,
+        experienceLevel: resolvedExperienceLevel,
+        preferredDifficulty: resolvedDifficulty,
         yearsExperience: resolvedYears,
         ...(nextProfileSkills !== undefined ? { skills: nextProfileSkills } : {}),
       });
 
-      const requirements = await repos.userSkillRequirements.ensureSkillsForUser(
-        userId,
-        selectedSkills,
-        {
-          source: 'onboarding',
-          isRequired: true,
-          targetDifficulty: body.preferredDifficulty || 'comprehensive',
-        }
-      );
+      const requirements = selectedSkills.length > 0
+        ? await repos.userSkillRequirements.ensureSkillsForUser(
+            userId,
+            selectedSkills,
+            {
+              source: 'onboarding',
+              isRequired: true,
+              targetDifficulty: resolvedDifficulty,
+              updateExistingDifficulty: Boolean(body.preferredDifficulty),
+            }
+          )
+        : await repos.userSkillRequirements.listByUser(userId);
 
       await safeRecordActivity(repos.careerActivities, {
         userId,
         activityType: 'career_onboarding_completed',
         entityType: 'career_profile',
         entityId: updatedProfile.id,
-        title: `Completed career onboarding for ${body.primaryTargetRole} (${selectedSkills.length} skill${selectedSkills.length === 1 ? '' : 's'})`,
+        title: resolvedPrimaryRole
+          ? `Saved career discovery for ${resolvedPrimaryRole} (${selectedSkills.length} skill${selectedSkills.length === 1 ? '' : 's'})`
+          : `Saved career discovery (${selectedSkills.length} skill${selectedSkills.length === 1 ? '' : 's'})`,
         metadata: {
-          experienceLevel: body.experienceLevel,
-          educationLevel: body.educationLevel,
+          experienceLevel: resolvedExperienceLevel,
+          educationLevel: resolvedEducationLevel,
+          preferredDifficulty: resolvedDifficulty,
           skills: selectedSkills.map((s) => s.slug),
         },
       });
@@ -457,14 +575,19 @@ export function createAssessmentsRouter(deps = {}) {
         ok: true,
         onboarding: {
           completed: Boolean(updatedProfile.onboardingCompletedAt),
+          skipped: Boolean(updatedProfile.onboardingSkippedAt),
+          discoveryStatus: gate.discoveryStatus,
           completedAt: updatedProfile.onboardingCompletedAt,
           careerObjective: updatedProfile.careerObjective,
           primaryTargetRole: updatedProfile.primaryTargetRole,
           targetRoles: updatedProfile.targetRoles,
+          careerInterests: updatedProfile.careerInterests || resolvedInterests,
           educationLevel: updatedProfile.educationLevel,
           experienceLevel: updatedProfile.experienceLevel,
+          preferredDifficulty: updatedProfile.preferredDifficulty || resolvedDifficulty,
           yearsExperience: updatedProfile.yearsExperience,
-          selectedSkillIds: requirements.map((r) => r.skillId),
+          selectedSkillIds: requirements.filter((r) => !r.isArchived).map((r) => r.skillId),
+          recommendedDifficulty: recommendDifficultyForExperience(resolvedExperienceLevel),
         },
         requirements,
         gate,
@@ -496,6 +619,12 @@ export function createAssessmentsRouter(deps = {}) {
         });
       }
 
+      const resolvedTargetDifficulty =
+        req.body.targetDifficulty ||
+        existingProfile?.preferredDifficulty ||
+        recommendDifficultyForExperience(existingProfile?.experienceLevel || '') ||
+        'beginner';
+
       // Adding new skills NEVER invalidates existing completed results or existing gate unlock
       const requirements = await repos.userSkillRequirements.ensureSkillsForUser(
         userId,
@@ -503,7 +632,8 @@ export function createAssessmentsRouter(deps = {}) {
         {
           source: 'catalog',
           isRequired: true,
-          targetDifficulty: req.body.targetDifficulty || 'comprehensive',
+          targetDifficulty: resolvedTargetDifficulty,
+          updateExistingDifficulty: Boolean(req.body.targetDifficulty),
         }
       );
 
@@ -570,15 +700,6 @@ export function createAssessmentsRouter(deps = {}) {
         }
       }
 
-      if (!gate.unlocked && requirements.length <= 1) {
-        throw new AppError({
-          statusCode: 400,
-          code: 'MINIMUM_SKILL_REQUIRED',
-          message: 'At least one skill assessment must remain selected before unlocking your first resume.',
-          expose: true,
-        });
-      }
-
       const removed = await repos.userSkillRequirements.removePendingByUserAndSkill(userId, skillId);
       if (!removed) {
         throw new AppError({
@@ -594,6 +715,35 @@ export function createAssessmentsRouter(deps = {}) {
     })
   );
 
+  router.patch(
+    '/skills/:skillId/difficulty',
+    authMw,
+    readLimiter,
+    validateParams(skillIdParamSchema),
+    validateBody(updateSkillDifficultySchema),
+    asyncHandler(async (req, res) => {
+      const userId = req.user.id;
+      const { skillId } = req.params;
+      const { targetDifficulty } = req.body;
+
+      const existing = await repos.userSkillRequirements.findByUserAndSkill(userId, skillId);
+      if (!existing) {
+        throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Skill requirement not found', expose: true });
+      }
+
+      const updated = repos.userSkillRequirements.updateTargetDifficulty
+        ? await repos.userSkillRequirements.updateTargetDifficulty(userId, skillId, targetDifficulty)
+        : (await repos.userSkillRequirements.ensureSkillsForUser(
+            userId,
+            [{ id: skillId }],
+            { targetDifficulty, updateExistingDifficulty: true }
+          )).find((r) => r.skillId === skillId);
+
+      const { requirements, gate } = await loadUserGateContext(userId);
+      res.json({ ok: true, requirement: updated, requirements, gate });
+    })
+  );
+
   // ==================== 5. RESULTS & OVERALL DASHBOARD ====================
   router.get(
     '/dashboard',
@@ -601,10 +751,13 @@ export function createAssessmentsRouter(deps = {}) {
     readLimiter,
     asyncHandler(async (req, res) => {
       const userId = req.user.id;
-      const [{ careerProfile, requirements, catalog, gate }, results, attempts, userResumes] = await Promise.all([
+      const [{ careerProfile, requirements, catalog, gate }, results, attempts, difficultyProgressRows, userResumes] = await Promise.all([
         loadUserGateContext(userId),
         repos.assessmentResults.listByUser(userId),
-        repos.assessmentAttempts.listByUser(userId, { limit: 50 }),
+        repos.assessmentAttempts.listByUser(userId, { limit: 100 }),
+        repos.userSkillDifficultyProgress?.listByUser
+          ? repos.userSkillDifficultyProgress.listByUser(userId)
+          : Promise.resolve([]),
         repos.resumes?.find
           ? Promise.resolve(repos.resumes.find({ userId }, { limit: 50 })).catch(() => [])
           : Promise.resolve([]),
@@ -613,6 +766,8 @@ export function createAssessmentsRouter(deps = {}) {
       const analytics = computeOverallAnalytics({
         requirements,
         results,
+        attempts,
+        difficultyProgressRows,
         skillsById: catalog.skillsById,
         categoriesById: catalog.categoriesById,
       });
@@ -645,15 +800,19 @@ export function createAssessmentsRouter(deps = {}) {
         }
       }
 
+      const attemptById = new Map(attempts.map((a) => [a.id, a]));
       res.json({
         ok: true,
         gate,
         onboarding: {
           completed: Boolean(careerProfile?.onboardingCompletedAt),
+          skipped: Boolean(careerProfile?.onboardingSkippedAt || careerProfile?.discoveryStatus === 'skipped'),
+          discoveryStatus: gate.discoveryStatus,
           careerObjective: careerProfile?.careerObjective || '',
           primaryTargetRole: careerProfile?.primaryTargetRole || careerProfile?.targetRoles?.[0] || '',
           educationLevel: careerProfile?.educationLevel || '',
           experienceLevel: careerProfile?.experienceLevel || '',
+          preferredDifficulty: careerProfile?.preferredDifficulty || recommendDifficultyForExperience(careerProfile?.experienceLevel || ''),
           recommendedDifficulty: recommendDifficultyForExperience(careerProfile?.experienceLevel || ''),
         },
         ...analytics,
@@ -662,6 +821,7 @@ export function createAssessmentsRouter(deps = {}) {
         activeAttemptsBySkill,
         recentResults: results.slice(0, 10).map((r) => ({
           ...r,
+          difficultyMode: attemptById.get(r.attemptId)?.difficultyMode || 'comprehensive',
           skillName: catalog.skillsById.get(r.skillId)?.name || 'Skill',
           skillSlug: catalog.skillsById.get(r.skillId)?.slug || '',
         })),
@@ -678,9 +838,20 @@ export function createAssessmentsRouter(deps = {}) {
       throw new AppError({ statusCode: 404, code: 'SKILL_NOT_FOUND', message: 'Skill not found or inactive', expose: true });
     }
 
+    const explicitDifficulty = req.body?.difficultyMode || null;
     const careerProfile = await repos.careerProfiles.findByUser(userId);
-    let reqList = await repos.userSkillRequirements.listByUser(userId);
+    let [reqList, recentAttempts] = await Promise.all([
+      repos.userSkillRequirements.listByUser(userId),
+      repos.assessmentAttempts.listByUser(userId, { skillId: skill.id, limit: 20 }),
+    ]);
     let requirement = reqList.find((r) => r.skillId === skillId);
+
+    const resolvedDefaultDifficulty =
+      explicitDifficulty ||
+      requirement?.targetDifficulty ||
+      careerProfile?.preferredDifficulty ||
+      recommendDifficultyForExperience(careerProfile?.experienceLevel || '') ||
+      'beginner';
 
     if (!requirement) {
       reqList = await repos.userSkillRequirements.ensureSkillsForUser(
@@ -689,10 +860,18 @@ export function createAssessmentsRouter(deps = {}) {
         {
           source: 'catalog',
           isRequired: true,
-          targetDifficulty: req.body?.difficultyMode || 'comprehensive',
+          targetDifficulty: resolvedDefaultDifficulty,
         }
       );
       requirement = reqList.find((r) => r.skillId === skillId);
+    } else if (
+      explicitDifficulty &&
+      requirement.status === 'pending' &&
+      requirement.attemptsCount === 0 &&
+      requirement.targetDifficulty !== explicitDifficulty &&
+      repos.userSkillRequirements.updateTargetDifficulty
+    ) {
+      requirement = await repos.userSkillRequirements.updateTargetDifficulty(userId, skill.id, explicitDifficulty);
     }
 
     if (isRetake && requirement.attemptsCount === 0) {
@@ -704,32 +883,58 @@ export function createAssessmentsRouter(deps = {}) {
       });
     }
 
-    const difficultyMode =
-      req.body?.difficultyMode ||
-      requirement.targetDifficulty ||
-      (careerProfile?.experienceLevel ? 'comprehensive' : 'comprehensive');
+    const difficultyMode = resolvedDefaultDifficulty;
 
-    const [questionPool, recentlySeenIds] = await Promise.all([
+    // Handle active unsubmitted attempts explicitly rather than silently forcing a mismatched difficulty
+    const activeInProgress = (recentAttempts || []).find(
+      (a) => a.status === 'in_progress' && !isAttemptPastGrace(a)
+    );
+    if (!isRetake && activeInProgress) {
+      if (req.body?.forceNew && repos.assessmentAttempts.abandonAttempt) {
+        await repos.assessmentAttempts.abandonAttempt(activeInProgress.id, userId);
+      } else if (explicitDifficulty && activeInProgress.difficultyMode !== difficultyMode) {
+        throw new AppError({
+          statusCode: 409,
+          code: 'ACTIVE_ATTEMPT_DIFFERENT_DIFFICULTY',
+          message: `You already have an unsubmitted ${activeInProgress.difficultyMode} attempt in progress for ${skill.name}. Resume it or abandon it to start ${difficultyMode}.`,
+          expose: true,
+          details: {
+            activeAttemptId: activeInProgress.id,
+            activeDifficultyMode: activeInProgress.difficultyMode,
+            requestedDifficultyMode: difficultyMode,
+          },
+        });
+      }
+    }
+
+    const [questionPool, historyResult] = await Promise.all([
       repos.assessmentQuestions.listActiveReviewedBySkill(skill.id),
-      repos.assessmentAttempts.listRecentlySeenQuestionIds(userId, skill.id),
+      repos.assessmentAttempts.listUserQuestionHistory
+        ? repos.assessmentAttempts.listUserQuestionHistory(userId, skill.id)
+        : repos.assessmentAttempts.listRecentlySeenQuestionIds(userId, skill.id),
     ]);
 
-    const selectedQuestions = selectQuestionsForAttempt({
+    const selectionSeed = `${userId}:${skill.id}:${recentAttempts.length + 1}:${difficultyMode}`;
+    const { questions: selectedQuestions, selectionMeta } = selectQuestionsWithMetadata({
       skill,
       questionPool,
       difficultyMode,
       requestedCount: skill.defaultQuestionCount,
-      recentlySeenQuestionIds: recentlySeenIds,
+      recentlySeenQuestionIds: historyResult instanceof Set ? historyResult : new Set(),
+      userQuestionHistory: historyResult instanceof Map ? historyResult : null,
+      selectionSeed,
     });
 
     if (selectedQuestions.length === 0) {
       throw new AppError({
         statusCode: 503,
         code: 'QUESTION_POOL_EMPTY',
-        message: `No reviewed active questions are currently available for ${skill.name}.`,
+        message: `No reviewed active questions are currently available for ${skill.name} (${difficultyMode}).`,
         expose: true,
       });
     }
+
+    const questionItems = selectedQuestions.map((q) => buildAttemptQuestionItem(q, selectionSeed));
 
     const startRes = await repos.assessmentAttempts.startAtomic({
       userId,
@@ -740,6 +945,8 @@ export function createAssessmentsRouter(deps = {}) {
       timeLimitSeconds: skill.defaultTimeLimitSeconds ?? 900,
       cooldownMinutes: skill.retakeCooldownMinutes ?? 0,
       questionIds: selectedQuestions.map((q) => q.id),
+      questionItems,
+      metadata: selectionMeta,
     });
 
     if (startRes.conflictCode === 'RETAKE_COOLDOWN') {
@@ -872,6 +1079,34 @@ export function createAssessmentsRouter(deps = {}) {
     })
   );
 
+  router.post(
+    '/attempts/:attemptId/abandon',
+    authMw,
+    readLimiter,
+    validateParams(attemptIdParamSchema),
+    asyncHandler(async (req, res) => {
+      const userId = req.user.id;
+      const attempt = await repos.assessmentAttempts.findByIdAndUser(req.params.attemptId, userId);
+      if (!attempt) {
+        throw new AppError({ statusCode: 404, code: 'ATTEMPT_NOT_FOUND', message: 'Assessment attempt not found', expose: true });
+      }
+      if (attempt.status !== 'in_progress') {
+        throw new AppError({
+          statusCode: 409,
+          code: 'ATTEMPT_CLOSED',
+          message: `Cannot abandon attempt with status '${attempt.status}'. Completed results are always preserved.`,
+          expose: true,
+        });
+      }
+
+      const abandoned = repos.assessmentAttempts.abandonAttempt
+        ? await repos.assessmentAttempts.abandonAttempt(attempt.id, userId)
+        : null;
+      const { gate } = await loadUserGateContext(userId);
+      res.json({ ok: true, abandoned: Boolean(abandoned || true), attemptId: attempt.id, gate });
+    })
+  );
+
   router.put(
     '/attempts/:attemptId/answers',
     authMw,
@@ -969,7 +1204,7 @@ export function createAssessmentsRouter(deps = {}) {
         const resolvedTopics = topics.length ? topics : skill?.topics || [];
         const topicLookup = new Map(resolvedTopics.map((t) => [t.slug, t]));
         const responsesMap = new Map(existingResponses.map((r) => [r.questionId, r]));
-        const detailedReview = buildDetailedQuestionReview(orderedItems, responsesMap, topicLookup);
+        const detailedReview = buildDetailedQuestionReview(orderedItems, responsesMap, topicLookup, skill || {});
 
         return res.json({
           ok: true,
@@ -1027,13 +1262,18 @@ export function createAssessmentsRouter(deps = {}) {
         });
       }
 
-      const [result, skill, topics, attemptQuestions, responses, requirement] = await Promise.all([
+      const [result, skill, topics, attemptQuestions, responses, requirement, skillAttempts, skillResults, diffRows] = await Promise.all([
         repos.assessmentResults.findByAttemptAndUser(attempt.id, userId),
         repos.skillCatalog.findById(attempt.skillId),
         repos.skillTopics.listBySkill(attempt.skillId),
         repos.assessmentAttemptQuestions.listByAttempt(attempt.id, userId),
         repos.assessmentResponses.listByAttempt(attempt.id, userId),
         repos.userSkillRequirements.findByUserAndSkill(userId, attempt.skillId),
+        repos.assessmentAttempts.listByUser(userId, { skillId: attempt.skillId, limit: 100 }),
+        repos.assessmentResults.listByUser(userId, { skillId: attempt.skillId, limit: 100 }),
+        repos.userSkillDifficultyProgress?.listByUser
+          ? repos.userSkillDifficultyProgress.listByUser(userId, { skillId: attempt.skillId })
+          : Promise.resolve([]),
       ]);
 
       if (!result || !skill) {
@@ -1052,7 +1292,14 @@ export function createAssessmentsRouter(deps = {}) {
       const resolvedTopics = topics.length ? topics : skill.topics || [];
       const topicLookup = new Map(resolvedTopics.map((t) => [t.slug, t]));
 
-      const detailedReview = buildDetailedQuestionReview(orderedItems, responsesMap, topicLookup);
+      const detailedReview = buildDetailedQuestionReview(orderedItems, responsesMap, topicLookup, skill);
+      const difficultyProgress = computeDifficultyProgressForSkill({
+        skillId: skill.id,
+        attempts: skillAttempts,
+        results: skillResults,
+        storedProgressRows: diffRows,
+      });
+      const recommendedNextLevel = recommendNextDifficultyLevel(difficultyProgress);
       const { gate } = await loadUserGateContext(userId);
 
       const cooldownActive = Boolean(
@@ -1065,6 +1312,8 @@ export function createAssessmentsRouter(deps = {}) {
         result,
         skill,
         requirement,
+        difficultyProgress,
+        recommendedNextLevel,
         retake: {
           eligible: !cooldownActive,
           nextRetakeEligibleAt: requirement?.nextRetakeEligibleAt || null,
@@ -1075,6 +1324,180 @@ export function createAssessmentsRouter(deps = {}) {
         detailedReview,
         gate,
       });
+    })
+  );
+
+  // ==================== 9. LEARNING ROADMAP, PROGRESS & ATTEMPT COMPARISON ====================
+  router.get(
+    '/roadmap',
+    authMw,
+    readLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = req.user.id;
+      const [{ careerProfile, requirements, catalog, gate }, results, attempts, diffRows, activities] = await Promise.all([
+        loadUserGateContext(userId),
+        repos.assessmentResults.listByUser(userId),
+        repos.assessmentAttempts.listByUser(userId, { limit: 100 }),
+        repos.userSkillDifficultyProgress?.listByUser
+          ? repos.userSkillDifficultyProgress.listByUser(userId)
+          : Promise.resolve([]),
+        repos.userLearningActivities?.listByUser
+          ? repos.userLearningActivities.listByUser(userId)
+          : Promise.resolve([]),
+      ]);
+
+      const roadmap = generateDeterministicLearningRoadmap({
+        careerProfile: careerProfile || {},
+        requirements,
+        attempts,
+        results,
+        difficultyProgressRows: diffRows,
+        skillsById: catalog.skillsById,
+        learningActivities: activities,
+      });
+      const comparisons = buildAttemptComparisons({
+        attempts,
+        results,
+        skillsById: catalog.skillsById,
+      });
+
+      res.json({ ok: true, roadmap, comparisons, gate });
+    })
+  );
+
+  router.put(
+    '/roadmap/activities/:activityKey',
+    authMw,
+    readLimiter,
+    validateParams(activityKeyParamSchema),
+    validateBody(upsertLearningActivitySchema),
+    asyncHandler(async (req, res) => {
+      const userId = req.user.id;
+      const { activityKey } = req.params;
+      if (!repos.userLearningActivities?.upsertActivity) {
+        throw new AppError({
+          statusCode: 503,
+          code: 'ASSESSMENT_MIGRATION_REQUIRED',
+          message: 'Learning activity progress persistence is unavailable until migration 013 is applied.',
+          expose: true,
+        });
+      }
+      const saved = await repos.userLearningActivities.upsertActivity(userId, activityKey, {
+        skillId: req.body.skillId || null,
+        topicSlug: req.body.topicSlug || '',
+        activityType: req.body.activityType || 'topic_review',
+        title: req.body.title || activityKey,
+        status: req.body.status,
+        notes: req.body.notes || '',
+      });
+
+      await safeRecordActivity(repos.careerActivities, {
+        userId,
+        activityType: 'learning_activity_updated',
+        entityType: 'learning_activity',
+        entityId: saved.id,
+        title: `${req.body.status === 'completed' ? 'Completed' : 'Updated'} learning activity: ${saved.title}`,
+      });
+
+      res.json({ ok: true, activity: saved });
+    })
+  );
+
+  router.put(
+    '/roadmap/goals',
+    authMw,
+    readLimiter,
+    validateBody(updateCareerGoalsSchema),
+    asyncHandler(async (req, res) => {
+      const userId = req.user.id;
+      const existingProfile = (await repos.careerProfiles.findByUser(userId)) || {};
+      const nextPrimaryRole =
+        req.body.primaryTargetRole !== undefined
+          ? req.body.primaryTargetRole
+          : existingProfile.primaryTargetRole || '';
+      const nextTargetRoles =
+        req.body.targetRoles !== undefined
+          ? req.body.targetRoles
+          : nextPrimaryRole
+            ? Array.from(new Set([nextPrimaryRole, ...(existingProfile.targetRoles || [])]))
+            : existingProfile.targetRoles || [];
+      const nextExpLevel =
+        req.body.experienceLevel !== undefined
+          ? req.body.experienceLevel
+          : existingProfile.experienceLevel || '';
+      const nextDifficulty =
+        req.body.preferredDifficulty !== undefined
+          ? req.body.preferredDifficulty
+          : existingProfile.preferredDifficulty || recommendDifficultyForExperience(nextExpLevel);
+
+      const upsertFn = repos.careerProfiles.upsert || repos.careerProfiles.upsertOnboarding;
+      const updatedProfile = await upsertFn(userId, {
+        ...existingProfile,
+        careerObjective:
+          req.body.careerObjective !== undefined
+            ? req.body.careerObjective
+            : existingProfile.careerObjective || '',
+        primaryTargetRole: nextPrimaryRole,
+        targetRoles: nextTargetRoles,
+        careerInterests:
+          req.body.careerInterests !== undefined
+            ? req.body.careerInterests
+            : existingProfile.careerInterests || [],
+        experienceLevel: nextExpLevel,
+        educationLevel:
+          req.body.educationLevel !== undefined
+            ? req.body.educationLevel
+            : existingProfile.educationLevel || '',
+        preferredDifficulty: nextDifficulty,
+      });
+
+      const [{ requirements, catalog, gate }, results, attempts, diffRows, activities] = await Promise.all([
+        loadUserGateContext(userId),
+        repos.assessmentResults.listByUser(userId),
+        repos.assessmentAttempts.listByUser(userId, { limit: 100 }),
+        repos.userSkillDifficultyProgress?.listByUser
+          ? repos.userSkillDifficultyProgress.listByUser(userId)
+          : Promise.resolve([]),
+        repos.userLearningActivities?.listByUser
+          ? repos.userLearningActivities.listByUser(userId)
+          : Promise.resolve([]),
+      ]);
+
+      const roadmap = generateDeterministicLearningRoadmap({
+        careerProfile: updatedProfile,
+        requirements,
+        attempts,
+        results,
+        difficultyProgressRows: diffRows,
+        skillsById: catalog.skillsById,
+        learningActivities: activities,
+      });
+
+      res.json({ ok: true, goals: roadmap.goals, roadmap, gate });
+    })
+  );
+
+  router.get(
+    '/compare',
+    authMw,
+    readLimiter,
+    asyncHandler(async (req, res) => {
+      const userId = req.user.id;
+      const skillId = req.query.skillId ? String(req.query.skillId).trim() : null;
+      if (skillId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(skillId)) {
+        throw new AppError({ statusCode: 400, code: 'INVALID_SKILL_ID', message: 'Invalid skillId query parameter', expose: true });
+      }
+      const [attempts, results, catalog] = await Promise.all([
+        repos.assessmentAttempts.listByUser(userId, { skillId, limit: 100 }),
+        repos.assessmentResults.listByUser(userId, { skillId, limit: 100 }),
+        loadCatalogMaps(),
+      ]);
+      const comparisons = buildAttemptComparisons({
+        attempts,
+        results,
+        skillsById: catalog.skillsById,
+      });
+      res.json({ ok: true, comparisons });
     })
   );
 

@@ -154,7 +154,10 @@ export const careerProfileSchema = z.object({
   primaryTargetRole: z.string().trim().max(150).optional().default(''),
   educationLevel: z.string().trim().max(100).optional().default(''),
   experienceLevel: z.string().trim().max(100).optional().default(''),
+  preferredDifficulty: z.enum(['', 'beginner', 'intermediate', 'advanced', 'comprehensive']).optional().default(''),
+  discoveryStatus: z.enum(['not_started', 'in_progress', 'skipped', 'completed']).optional().default('not_started'),
   onboardingCompletedAt: z.string().nullable().optional().default(null),
+  onboardingSkippedAt: z.string().nullable().optional().default(null),
   firstResumeUnlockedAt: z.string().nullable().optional().default(null),
   phone: z.string().trim().max(50).default(''),
   location: z.string().trim().max(140).default(''),
@@ -178,7 +181,9 @@ export const careerProfileSchema = z.object({
 
 export const careerProfileInputSchema = careerProfileSchema
   .omit({
+    discoveryStatus: true,
     onboardingCompletedAt: true,
+    onboardingSkippedAt: true,
     firstResumeUnlockedAt: true,
   })
   .extend({
@@ -186,6 +191,7 @@ export const careerProfileInputSchema = careerProfileSchema
     primaryTargetRole: z.string().trim().max(150).optional(),
     educationLevel: z.string().trim().max(100).optional(),
     experienceLevel: z.string().trim().max(100).optional(),
+    preferredDifficulty: z.enum(['', 'beginner', 'intermediate', 'advanced', 'comprehensive']).optional(),
   });
 
 export function extractLegacyProfileDefaults(user = null) {
@@ -214,7 +220,18 @@ export function normalizeCareerProfile(raw = {}, fallbackUser = null) {
     primaryTargetRole: clean(source.primaryTargetRole || source.targetRoles?.[0], 150),
     educationLevel: clean(source.educationLevel, 100),
     experienceLevel: clean(source.experienceLevel, 100),
+    preferredDifficulty: ['beginner', 'intermediate', 'advanced', 'comprehensive'].includes(source.preferredDifficulty)
+      ? source.preferredDifficulty
+      : '',
+    discoveryStatus: ['not_started', 'in_progress', 'skipped', 'completed'].includes(source.discoveryStatus)
+      ? source.discoveryStatus
+      : source.onboardingCompletedAt
+        ? 'completed'
+        : source.onboardingSkippedAt
+          ? 'skipped'
+          : 'not_started',
     onboardingCompletedAt: source.onboardingCompletedAt || null,
+    onboardingSkippedAt: source.onboardingSkippedAt || null,
     firstResumeUnlockedAt: source.firstResumeUnlockedAt || null,
     phone: clean(source.phone || fallbackUser?.phone, 50),
     location: clean(source.location || fallbackUser?.location, 140),

@@ -609,7 +609,7 @@ test('Security: PUT /api/career/profile cannot forge onboardingCompletedAt or fi
   const token = jwt.sign({ id: user.id, role: 'user', type: 'access' }, process.env.JWT_SECRET, { expiresIn: '1h' });
   const headers = { Authorization: `Bearer ${token}` };
 
-  // 1. Forged gate timestamps rejected/stripped -> gate stays locked
+  // 1. Forged timestamps rejected/stripped -> onboardingCompleted stays false and resume creation works optionally
   const forgeRes = await ctx.request('/api/career/profile', {
     method: 'PUT',
     headers,
@@ -625,16 +625,15 @@ test('Security: PUT /api/career/profile cannot forge onboardingCompletedAt or fi
 
   const gateRes = await ctx.request('/api/assessments/gate', { headers });
   assert.equal(gateRes.status, 200);
-  assert.equal(gateRes.body.gate.unlocked, false);
+  assert.equal(gateRes.body.gate.unlocked, true);
   assert.equal(gateRes.body.gate.onboardingCompleted, false);
 
   const resumeAttempt = await ctx.request('/api/resume', {
     method: 'POST',
     headers,
-    body: { title: 'Blocked Resume', payload: { basics: { fullName: 'Test' } } },
+    body: { title: 'Immediate Optional Onboarding Resume', payload: { basics: { fullName: 'Test' } } },
   });
-  assert.equal(resumeAttempt.status, 403);
-  assert.equal(resumeAttempt.body.error.code, 'SKILL_ASSESSMENT_REQUIRED');
+  assert.equal(resumeAttempt.status, 201);
 
   // 2. Real onboarding sets careerObjective + educationLevel; partial PUT /career/profile preserves them
   const py = SKILL_CATALOG.find((s) => s.slug === 'python');
