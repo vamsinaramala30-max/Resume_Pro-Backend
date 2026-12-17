@@ -67,6 +67,10 @@ import {
   collectSkillEvidence,
   isMissingAssessmentSchemaError,
 } from '../services/skillEvidence.service.js';
+import {
+  SKILL_CATEGORIES,
+  SKILL_CATALOG,
+} from '../data/assessmentCatalog/categories.js';
 import { generateCareerRecommendations } from '../services/careerAssistant.service.js';
 
 const EXPIRY_GRACE_MS = 15_000;
@@ -124,42 +128,62 @@ export function createAssessmentsRouter(deps = {}) {
 
   const router = express.Router();
 
-  async function loadCatalogMaps() {
-    const [categories, skills] = await Promise.all([
-      repos.skillCategories.listActive(),
-      repos.skillCatalog.listActive(),
-    ]);
+  function buildStaticCatalogMaps() {
+    const categories = SKILL_CATEGORIES.filter((c) => c.isActive !== false);
     const categoriesById = new Map(categories.map((c) => [c.id, c]));
+    const skills = SKILL_CATALOG.map((s) => ({
+      ...s,
+      categoryId: categories.find((c) => c.slug === s.categorySlug)?.id || null,
+      isActive: true,
+    }));
     const skillsById = new Map(skills.map((s) => [s.id, s]));
-    return { categories, skills, categoriesById, skillsById };
+    return { categories, skills, categoriesById, skillsById, migrationRequired: true };
+  }
+
+  async function safeAssessmentRead(fn, fallback, onMissingSchema) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (isMissingAssessmentSchemaError(err)) {
+        if (onMissingSchema) onMissingSchema();
+        return fallback;
+      }
+      throw err;
+    }
+  }
+
+  async function loadCatalogMaps({ allowStaticFallback = false } = {}) {
+    try {
+      const [categories, skills] = await Promise.all([
+        repos.skillCategories.listActive(),
+        repos.skillCatalog.listActive(),
+      ]);
+      const categoriesById = new Map(categories.map((c) => [c.id, c]));
+      const skillsById = new Map(skills.map((s) => [s.id, s]));
+      return { categories, skills, categoriesById, skillsById, migrationRequired: false };
+    } catch (err) {
+      if (allowStaticFallback && isMissingAssessmentSchemaError(err)) {
+        return buildStaticCatalogMaps();
+      }
+      throw err;
+    }
   }
 
   async function loadUserGateContext(userId, { allowMissingAssessmentSchema = false } = {}) {
     const countFn = repos.resumes.countTotalHistoryByUserId || repos.resumes.countByUserId;
     let migrationRequired = false;
 
-    const loadRequirements = async () => {
-      try {
-        return await repos.userSkillRequirements.listByUser(userId);
-      } catch (err) {
-        if (allowMissingAssessmentSchema && isMissingAssessmentSchemaError(err)) {
-          migrationRequired = true;
-          return [];
-        }
-        throw err;
-      }
-    };
+    const loadRequirements = () =>
+      allowMissingAssessmentSchema
+        ? safeAssessmentRead(() => repos.userSkillRequirements.listByUser(userId), [], () => {
+            migrationRequired = true;
+          })
+        : repos.userSkillRequirements.listByUser(userId);
 
     const loadCatalogSafe = async () => {
-      try {
-        return await loadCatalogMaps();
-      } catch (err) {
-        if (allowMissingAssessmentSchema && isMissingAssessmentSchemaError(err)) {
-          migrationRequired = true;
-          return { categories: [], skills: [], categoriesById: new Map(), skillsById: new Map() };
-        }
-        throw err;
-      }
+      const res = await loadCatalogMaps({ allowStaticFallback: allowMissingAssessmentSchema });
+      if (res.migrationRequired) migrationRequired = true;
+      return res;
     };
 
     const [careerProfile, requirements, existingResumesCount, catalog] = await Promise.all([
@@ -362,7 +386,9 @@ export function createAssessmentsRouter(deps = {}) {
       const categorySlug = String(req.query.category || '').trim().toLowerCase();
       const search = String(req.query.search || '').trim().toLowerCase();
 
-      const { categories, skills, categoriesById } = await loadCatalogMaps();
+      const { categories, skills, categoriesById, migrationRequired } = await loadCatalogMaps({
+        allowStaticFallback: true,
+      });
       const filtered = skills
         .map((s) => {
           const cat = categoriesById.get(s.categoryId);
@@ -386,6 +412,7 @@ export function createAssessmentsRouter(deps = {}) {
 
       res.json({
         ok: true,
+        migrationRequired: Boolean(migrationRequired),
         categories,
         skills: filtered,
       });
@@ -411,11 +438,14 @@ export function createAssessmentsRouter(deps = {}) {
     authMw,
     readLimiter,
     asyncHandler(async (req, res) => {
-      const { careerProfile, requirements, catalog, gate } = await loadUserGateContext(req.user.id);
+      const { careerProfile, requirements, catalog, gate, migrationRequired } = await loadUserGateContext(req.user.id, {
+        allowMissingAssessmentSchema: true,
+      });
       const recommendedDifficulty = recommendDifficultyForExperience(careerProfile?.experienceLevel || '');
 
       res.json({
         ok: true,
+        migrationRequired: Boolean(migrationRequired),
         onboarding: {
           completed: Boolean(careerProfile?.onboardingCompletedAt),
           skipped: Boolean(careerProfile?.onboardingSkippedAt || careerProfile?.discoveryStatus === 'skipped'),
@@ -785,17 +815,20 @@ export function createAssessmentsRouter(deps = {}) {
     readLimiter,
     asyncHandler(async (req, res) => {
       const userId = req.user.id;
-      const [{ careerProfile, requirements, catalog, gate }, results, attempts, difficultyProgressRows, userResumes] = await Promise.all([
-        loadUserGateContext(userId),
-        repos.assessmentResults.listByUser(userId),
-        repos.assessmentAttempts.listByUser(userId, { limit: 100 }),
+      let migrationRequired = false;
+      const onMigration = () => { migrationRequired = true; };
+      const [{ careerProfile, requirements, catalog, gate, migrationRequired: gateMigration }, results, attempts, difficultyProgressRows, userResumes] = await Promise.all([
+        loadUserGateContext(userId, { allowMissingAssessmentSchema: true }),
+        safeAssessmentRead(() => repos.assessmentResults.listByUser(userId), [], onMigration),
+        safeAssessmentRead(() => repos.assessmentAttempts.listByUser(userId, { limit: 100 }), [], onMigration),
         repos.userSkillDifficultyProgress?.listByUser
-          ? repos.userSkillDifficultyProgress.listByUser(userId)
+          ? safeAssessmentRead(() => repos.userSkillDifficultyProgress.listByUser(userId), [], onMigration)
           : Promise.resolve([]),
         repos.resumes?.find
           ? Promise.resolve(repos.resumes.find({ userId }, { limit: 50 })).catch(() => [])
           : Promise.resolve([]),
       ]);
+      if (gateMigration) migrationRequired = true;
 
       const analytics = computeOverallAnalytics({
         requirements,
@@ -837,6 +870,7 @@ export function createAssessmentsRouter(deps = {}) {
       const attemptById = new Map(attempts.map((a) => [a.id, a]));
       res.json({
         ok: true,
+        migrationRequired: Boolean(migrationRequired),
         gate,
         onboarding: {
           completed: Boolean(careerProfile?.onboardingCompletedAt),
@@ -1368,17 +1402,20 @@ export function createAssessmentsRouter(deps = {}) {
     readLimiter,
     asyncHandler(async (req, res) => {
       const userId = req.user.id;
-      const [{ careerProfile, requirements, catalog, gate }, results, attempts, diffRows, activities] = await Promise.all([
-        loadUserGateContext(userId),
-        repos.assessmentResults.listByUser(userId),
-        repos.assessmentAttempts.listByUser(userId, { limit: 100 }),
+      let migrationRequired = false;
+      const onMigration = () => { migrationRequired = true; };
+      const [{ careerProfile, requirements, catalog, gate, migrationRequired: gateMigration }, results, attempts, diffRows, activities] = await Promise.all([
+        loadUserGateContext(userId, { allowMissingAssessmentSchema: true }),
+        safeAssessmentRead(() => repos.assessmentResults.listByUser(userId), [], onMigration),
+        safeAssessmentRead(() => repos.assessmentAttempts.listByUser(userId, { limit: 100 }), [], onMigration),
         repos.userSkillDifficultyProgress?.listByUser
-          ? repos.userSkillDifficultyProgress.listByUser(userId)
+          ? safeAssessmentRead(() => repos.userSkillDifficultyProgress.listByUser(userId), [], onMigration)
           : Promise.resolve([]),
         repos.userLearningActivities?.listByUser
-          ? repos.userLearningActivities.listByUser(userId)
+          ? safeAssessmentRead(() => repos.userLearningActivities.listByUser(userId), [], onMigration)
           : Promise.resolve([]),
       ]);
+      if (gateMigration) migrationRequired = true;
 
       const roadmap = generateDeterministicLearningRoadmap({
         careerProfile: careerProfile || {},
@@ -1395,7 +1432,7 @@ export function createAssessmentsRouter(deps = {}) {
         skillsById: catalog.skillsById,
       });
 
-      res.json({ ok: true, roadmap, comparisons, gate });
+      res.json({ ok: true, migrationRequired: Boolean(migrationRequired), roadmap, comparisons, gate });
     })
   );
 
@@ -1521,17 +1558,20 @@ export function createAssessmentsRouter(deps = {}) {
       if (skillId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(skillId)) {
         throw new AppError({ statusCode: 400, code: 'INVALID_SKILL_ID', message: 'Invalid skillId query parameter', expose: true });
       }
+      let migrationRequired = false;
+      const onMigration = () => { migrationRequired = true; };
       const [attempts, results, catalog] = await Promise.all([
-        repos.assessmentAttempts.listByUser(userId, { skillId, limit: 100 }),
-        repos.assessmentResults.listByUser(userId, { skillId, limit: 100 }),
-        loadCatalogMaps(),
+        safeAssessmentRead(() => repos.assessmentAttempts.listByUser(userId, { skillId, limit: 100 }), [], onMigration),
+        safeAssessmentRead(() => repos.assessmentResults.listByUser(userId, { skillId, limit: 100 }), [], onMigration),
+        loadCatalogMaps({ allowStaticFallback: true }),
       ]);
+      if (catalog.migrationRequired) migrationRequired = true;
       const comparisons = buildAttemptComparisons({
         attempts,
         results,
         skillsById: catalog.skillsById,
       });
-      res.json({ ok: true, comparisons });
+      res.json({ ok: true, migrationRequired: Boolean(migrationRequired), comparisons });
     })
   );
 
@@ -1546,11 +1586,14 @@ export function createAssessmentsRouter(deps = {}) {
         throw new AppError({ statusCode: 400, code: 'INVALID_SKILL_ID', message: 'Invalid skillId query parameter', expose: true });
       }
 
+      let historyMigrationRequired = false;
+      const onHistoryMigration = () => { historyMigrationRequired = true; };
       const [attempts, results, catalog] = await Promise.all([
-        repos.assessmentAttempts.listByUser(userId, { skillId, limit: 100 }),
-        repos.assessmentResults.listByUser(userId, { skillId, limit: 100 }),
-        loadCatalogMaps(),
+        safeAssessmentRead(() => repos.assessmentAttempts.listByUser(userId, { skillId, limit: 100 }), [], onHistoryMigration),
+        safeAssessmentRead(() => repos.assessmentResults.listByUser(userId, { skillId, limit: 100 }), [], onHistoryMigration),
+        loadCatalogMaps({ allowStaticFallback: true }),
       ]);
+      if (catalog.migrationRequired) historyMigrationRequired = true;
 
       const resultByAttemptId = new Map(results.map((r) => [r.attemptId, r]));
       const history = attempts.map((att) => {
@@ -1582,7 +1625,7 @@ export function createAssessmentsRouter(deps = {}) {
         };
       });
 
-      res.json({ ok: true, history });
+      res.json({ ok: true, migrationRequired: Boolean(historyMigrationRequired), history });
     })
   );
 
