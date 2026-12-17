@@ -93,6 +93,8 @@ function createStatefulMockPlatform() {
           userId,
           ...existing,
           ...data,
+          discoveryStatus: 'completed',
+          onboardingCompletedAt: existing.onboardingCompletedAt || new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
         careerProfiles.set(userId, next);
@@ -650,22 +652,22 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
   assert.equal(legacyEdit.status, 200);
   assert.equal(legacyEdit.body.resume.title, 'Legacy Backend CV Updated');
 
-  // 2. New user is blocked from creating resumes by backend gate before onboarding/assessments
+  // 2. New user is NOT blocked from creating resumes by backend gate before onboarding/assessments
   const gateBefore = await ctx.request('/api/resume/gate', { userId: freeUserId });
   assert.equal(gateBefore.status, 200);
-  assert.equal(gateBefore.body.gate.unlocked, false);
+  assert.equal(gateBefore.body.gate.unlocked, true);
+  assert.equal(gateBefore.body.gate.assessmentsComplete, false);
 
-  const blockedBefore = await ctx.request('/api/resume', {
+  const earlyAllowed = await ctx.request('/api/resume', {
     method: 'POST',
-    userId: freeUserId,
+    userId: proUserId,
     body: {
-      title: 'Blocked Early Resume',
+      title: 'Early Unblocked Draft Resume',
       templateId: 'ats',
-      payload: { basics: { fullName: 'Asha Dev' } },
+      payload: { basics: { fullName: 'Maya Early' } },
     },
   });
-  assert.equal(blockedBefore.status, 403);
-  assert.equal(blockedBefore.body.error.code, 'SKILL_ASSESSMENT_REQUIRED');
+  assert.equal(earlyAllowed.status, 201);
 
   const pythonSkill = ctx.enrichedCatalog.find((s) => s.slug === 'python');
   const sqlSkill = ctx.enrichedCatalog.find((s) => s.slug === 'sql');
@@ -687,19 +689,16 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
     },
   });
   assert.equal(onboardRes.status, 200);
-  assert.equal(onboardRes.body.gate.unlocked, false);
+  assert.equal(onboardRes.body.gate.unlocked, true);
+  assert.equal(onboardRes.body.gate.assessmentsComplete, false);
   assert.equal(onboardRes.body.gate.requiredTotal, 2);
 
-  // Still blocked until assessments are passed
-  const blockedPending = await ctx.request('/api/resume', {
-    method: 'POST',
-    userId: freeUserId,
-    body: { title: 'Still Blocked', templateId: 'ats', payload: { basics: { fullName: 'Asha Dev' } } },
-  });
-  assert.equal(blockedPending.status, 403);
-  assert.equal(blockedPending.body.error.details.gate.pendingSkills.length, 2);
+  // Resume creation still works while onboarding assessments are pending!
+  const unblockedPending = await ctx.request('/api/resume/gate', { userId: freeUserId });
+  assert.equal(unblockedPending.status, 200);
+  assert.equal(unblockedPending.body.gate.pendingSkills.length, 2);
 
-  // 4. Fail Python once first (verifies weak topics + non-unlock on fail), then retake & pass Python + SQL
+  // 4. Fail Python once first (verifies weak topics + assessmentsComplete stays false), then retake & pass Python + SQL
   const startPyFail = await ctx.request(`/api/assessments/skills/${pythonSkill.id}/start`, {
     method: 'POST',
     userId: freeUserId,
@@ -713,7 +712,7 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
   });
   assert.equal(submitPyFail.status, 200);
   assert.equal(submitPyFail.body.result.passed, false);
-  assert.equal(submitPyFail.body.gate.unlocked, false);
+  assert.equal(submitPyFail.body.gate.assessmentsComplete, false);
 
   // Retake and pass Python with correct reference answers
   const reqPy = ctx.requirements.find((r) => r.userId === freeUserId && r.skillId === pythonSkill.id);
@@ -754,8 +753,8 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
   });
   assert.equal(submitPyPass.status, 200);
   assert.equal(submitPyPass.body.result.passed, true);
-  // SQL is still pending, so gate must still be locked
-  assert.equal(submitPyPass.body.gate.unlocked, false);
+  // SQL is still pending, so assessmentsComplete stays false
+  assert.equal(submitPyPass.body.gate.assessmentsComplete, false);
 
   // Start & pass SQL
   const startSqlPass = await ctx.request(`/api/assessments/skills/${sqlSkill.id}/start`, {
@@ -775,7 +774,7 @@ test('E2E User Journey: Gate -> Onboarding -> Assessment Pass -> Skill Addition 
   });
   assert.equal(submitSqlPass.status, 200);
   assert.equal(submitSqlPass.body.result.passed, true);
-  assert.equal(submitSqlPass.body.gate.unlocked, true);
+  assert.equal(submitSqlPass.body.gate.assessmentsComplete, true);
 
   // 5. Add a NEW skill (React) -> MUST stay pending (NOT marked assessed until passed!)
   const addReactRes = await ctx.request('/api/assessments/skills', {

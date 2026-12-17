@@ -1,4 +1,32 @@
 import crypto from 'crypto';
+import {
+  buildLearningPacketForQuestion,
+  computeQuestionContentHash,
+} from './learningResources.js';
+
+function withCatalogMetadata(base, extra = {}) {
+  const merged = {
+    ...base,
+    track: extra.track || base.track || 'skill',
+    sourceTitle: extra.sourceTitle || '',
+    sourceUrl: extra.sourceUrl || '',
+    publishedAt: extra.publishedAt || null,
+    verifiedAt: extra.verifiedAt || null,
+    expiresAt: extra.expiresAt || null,
+    isTimeSensitive: Boolean(extra.isTimeSensitive),
+  };
+  const packet = buildLearningPacketForQuestion({ ...merged, ...extra });
+  return {
+    ...merged,
+    distractorRationales: packet.distractorRationales,
+    conceptSummary: packet.conceptSummary,
+    commonMistakes: packet.commonMistakes,
+    practicalExample: packet.practicalExample,
+    practiceQuestion: packet.practiceQuestion,
+    learningResources: packet.learningResources,
+    contentHash: computeQuestionContentHash(merged),
+  };
+}
 
 /**
  * Generates a deterministic RFC-4122 UUID-formatted identifier from a stable key.
@@ -31,28 +59,32 @@ export function makeMcq({
   correctOptionId,
   explanation,
   scoringWeight = 1.0,
+  ...extra
 }) {
-  return {
-    id: deterministicUuid(`question:${key}`),
-    key,
-    skillId: deterministicUuid(`skill:${skillSlug}`),
-    skillSlug,
-    topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
-    topicSlug,
-    difficulty,
-    questionType: 'mcq',
-    prompt,
-    codeSnippet,
-    language,
-    options: options.map(([id, text]) => ({ id, text })),
-    answerKey: { correctOptionId },
-    evaluationConfig: { responseFormat: 'single_choice' },
-    explanation,
-    scoringWeight,
-    questionVersion: 1,
-    reviewStatus: 'reviewed',
-    isActive: true,
-  };
+  return withCatalogMetadata(
+    {
+      id: deterministicUuid(`question:${key}`),
+      key,
+      skillId: deterministicUuid(`skill:${skillSlug}`),
+      skillSlug,
+      topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
+      topicSlug,
+      difficulty,
+      questionType: 'mcq',
+      prompt,
+      codeSnippet,
+      language,
+      options: options.map(([id, text]) => ({ id, text })),
+      answerKey: { correctOptionId },
+      evaluationConfig: { responseFormat: 'single_choice' },
+      explanation,
+      scoringWeight,
+      questionVersion: 1,
+      reviewStatus: 'reviewed',
+      isActive: true,
+    },
+    extra
+  );
 }
 
 export function makeMultiSelect({
@@ -67,28 +99,32 @@ export function makeMultiSelect({
   correctOptionIds,
   explanation,
   scoringWeight = 1.25,
+  ...extra
 }) {
-  return {
-    id: deterministicUuid(`question:${key}`),
-    key,
-    skillId: deterministicUuid(`skill:${skillSlug}`),
-    skillSlug,
-    topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
-    topicSlug,
-    difficulty,
-    questionType: 'multi_select',
-    prompt,
-    codeSnippet,
-    language,
-    options: options.map(([id, text]) => ({ id, text })),
-    answerKey: { correctOptionIds },
-    evaluationConfig: { responseFormat: 'multi_choice', minSelect: 1 },
-    explanation,
-    scoringWeight,
-    questionVersion: 1,
-    reviewStatus: 'reviewed',
-    isActive: true,
-  };
+  return withCatalogMetadata(
+    {
+      id: deterministicUuid(`question:${key}`),
+      key,
+      skillId: deterministicUuid(`skill:${skillSlug}`),
+      skillSlug,
+      topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
+      topicSlug,
+      difficulty,
+      questionType: 'multi_select',
+      prompt,
+      codeSnippet,
+      language,
+      options: options.map(([id, text]) => ({ id, text })),
+      answerKey: { correctOptionIds },
+      evaluationConfig: { responseFormat: 'multi_choice', minSelect: 1 },
+      explanation,
+      scoringWeight,
+      questionVersion: 1,
+      reviewStatus: 'reviewed',
+      isActive: true,
+    },
+    extra
+  );
 }
 
 export function makeScenario({
@@ -103,28 +139,32 @@ export function makeScenario({
   correctOptionId,
   explanation,
   scoringWeight = 1.25,
+  ...extra
 }) {
-  return {
-    id: deterministicUuid(`question:${key}`),
-    key,
-    skillId: deterministicUuid(`skill:${skillSlug}`),
-    skillSlug,
-    topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
-    topicSlug,
-    difficulty,
-    questionType: 'scenario',
-    prompt,
-    codeSnippet,
-    language,
-    options: options.map(([id, text]) => ({ id, text })),
-    answerKey: { correctOptionId },
-    evaluationConfig: { responseFormat: 'single_choice' },
-    explanation,
-    scoringWeight,
-    questionVersion: 1,
-    reviewStatus: 'reviewed',
-    isActive: true,
-  };
+  return withCatalogMetadata(
+    {
+      id: deterministicUuid(`question:${key}`),
+      key,
+      skillId: deterministicUuid(`skill:${skillSlug}`),
+      skillSlug,
+      topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
+      topicSlug,
+      difficulty,
+      questionType: 'scenario',
+      prompt,
+      codeSnippet,
+      language,
+      options: options.map(([id, text]) => ({ id, text })),
+      answerKey: { correctOptionId },
+      evaluationConfig: { responseFormat: 'single_choice' },
+      explanation,
+      scoringWeight,
+      questionVersion: 1,
+      reviewStatus: 'reviewed',
+      isActive: true,
+    },
+    extra
+  );
 }
 
 export function makeConceptual({
@@ -141,36 +181,40 @@ export function makeConceptual({
   referenceAnswer,
   explanation,
   scoringWeight = 1.5,
+  ...extra
 }) {
-  return {
-    id: deterministicUuid(`question:${key}`),
-    key,
-    skillId: deterministicUuid(`skill:${skillSlug}`),
-    skillSlug,
-    topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
-    topicSlug,
-    difficulty,
-    questionType: 'conceptual',
-    prompt,
-    codeSnippet,
-    language,
-    options: [],
-    answerKey: {
-      referenceAnswer,
-      rubricCriteriaCount: rubricChecks.length,
+  return withCatalogMetadata(
+    {
+      id: deterministicUuid(`question:${key}`),
+      key,
+      skillId: deterministicUuid(`skill:${skillSlug}`),
+      skillSlug,
+      topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
+      topicSlug,
+      difficulty,
+      questionType: 'conceptual',
+      prompt,
+      codeSnippet,
+      language,
+      options: [],
+      answerKey: {
+        referenceAnswer,
+        rubricCriteriaCount: rubricChecks.length,
+      },
+      evaluationConfig: {
+        responseFormat: 'written_explanation',
+        minLength,
+        placeholder,
+        rubricChecks,
+      },
+      explanation,
+      scoringWeight,
+      questionVersion: 1,
+      reviewStatus: 'reviewed',
+      isActive: true,
     },
-    evaluationConfig: {
-      responseFormat: 'written_explanation',
-      minLength,
-      placeholder,
-      rubricChecks,
-    },
-    explanation,
-    scoringWeight,
-    questionVersion: 1,
-    reviewStatus: 'reviewed',
-    isActive: true,
-  };
+    extra
+  );
 }
 
 export function makeCoding({
@@ -185,36 +229,40 @@ export function makeCoding({
   referenceSolution,
   explanation,
   scoringWeight = 2.0,
+  ...extra
 }) {
-  return {
-    id: deterministicUuid(`question:${key}`),
-    key,
-    skillId: deterministicUuid(`skill:${skillSlug}`),
-    skillSlug,
-    topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
-    topicSlug,
-    difficulty,
-    questionType: 'coding',
-    prompt,
-    codeSnippet: starterCode,
-    language,
-    options: [],
-    answerKey: {
-      referenceSolution,
-      rubricCriteriaCount: rubricChecks.length,
-    },
-    evaluationConfig: {
-      responseFormat: 'code',
+  return withCatalogMetadata(
+    {
+      id: deterministicUuid(`question:${key}`),
+      key,
+      skillId: deterministicUuid(`skill:${skillSlug}`),
+      skillSlug,
+      topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
+      topicSlug,
+      difficulty,
+      questionType: 'coding',
+      prompt,
+      codeSnippet: starterCode,
       language,
-      starterCode,
-      rubricChecks,
+      options: [],
+      answerKey: {
+        referenceSolution,
+        rubricCriteriaCount: rubricChecks.length,
+      },
+      evaluationConfig: {
+        responseFormat: 'code',
+        language,
+        starterCode,
+        rubricChecks,
+      },
+      explanation,
+      scoringWeight,
+      questionVersion: 1,
+      reviewStatus: 'reviewed',
+      isActive: true,
     },
-    explanation,
-    scoringWeight,
-    questionVersion: 1,
-    reviewStatus: 'reviewed',
-    isActive: true,
-  };
+    extra
+  );
 }
 
 export function makeDebugging({
@@ -229,34 +277,38 @@ export function makeDebugging({
   referenceSolution,
   explanation,
   scoringWeight = 1.75,
+  ...extra
 }) {
-  return {
-    id: deterministicUuid(`question:${key}`),
-    key,
-    skillId: deterministicUuid(`skill:${skillSlug}`),
-    skillSlug,
-    topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
-    topicSlug,
-    difficulty,
-    questionType: 'debugging',
-    prompt,
-    codeSnippet: buggyCode,
-    language,
-    options: [],
-    answerKey: {
-      referenceSolution,
-      rubricCriteriaCount: rubricChecks.length,
-    },
-    evaluationConfig: {
-      responseFormat: 'code',
+  return withCatalogMetadata(
+    {
+      id: deterministicUuid(`question:${key}`),
+      key,
+      skillId: deterministicUuid(`skill:${skillSlug}`),
+      skillSlug,
+      topicId: deterministicUuid(`topic:${skillSlug}:${topicSlug}`),
+      topicSlug,
+      difficulty,
+      questionType: 'debugging',
+      prompt,
+      codeSnippet: buggyCode,
       language,
-      starterCode: buggyCode,
-      rubricChecks,
+      options: [],
+      answerKey: {
+        referenceSolution,
+        rubricCriteriaCount: rubricChecks.length,
+      },
+      evaluationConfig: {
+        responseFormat: 'code',
+        language,
+        starterCode: buggyCode,
+        rubricChecks,
+      },
+      explanation,
+      scoringWeight,
+      questionVersion: 1,
+      reviewStatus: 'reviewed',
+      isActive: true,
     },
-    explanation,
-    scoringWeight,
-    questionVersion: 1,
-    reviewStatus: 'reviewed',
-    isActive: true,
-  };
+    extra
+  );
 }

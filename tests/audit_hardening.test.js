@@ -625,16 +625,16 @@ test('Security: PUT /api/career/profile cannot forge onboardingCompletedAt or fi
 
   const gateRes = await ctx.request('/api/assessments/gate', { headers });
   assert.equal(gateRes.status, 200);
-  assert.equal(gateRes.body.gate.unlocked, false);
+  assert.equal(gateRes.body.gate.unlocked, true);
   assert.equal(gateRes.body.gate.onboardingCompleted, false);
+  assert.equal(gateRes.body.gate.assessmentsComplete, false);
 
   const resumeAttempt = await ctx.request('/api/resume', {
     method: 'POST',
     headers,
-    body: { title: 'Blocked Resume', payload: { basics: { fullName: 'Test' } } },
+    body: { title: 'Allowed Unassessed Draft Resume', payload: { basics: { fullName: 'Test' } } },
   });
-  assert.equal(resumeAttempt.status, 403);
-  assert.equal(resumeAttempt.body.error.code, 'SKILL_ASSESSMENT_REQUIRED');
+  assert.equal(resumeAttempt.status, 201);
 
   // 2. Real onboarding sets careerObjective + educationLevel; partial PUT /career/profile preserves them
   const py = SKILL_CATALOG.find((s) => s.slug === 'python');

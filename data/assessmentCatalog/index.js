@@ -8,12 +8,24 @@ import { LANGUAGE_QUESTIONS } from './questionsLanguages.js';
 import { WEB_BACKEND_QUESTIONS } from './questionsWebBackend.js';
 import { AI_CLOUD_SECURITY_QUESTIONS } from './questionsAiCloudSecurity.js';
 import { DESIGN_SOFT_QUESTIONS } from './questionsDesignSoft.js';
+import { EXPANSION_LANGUAGES_QUESTIONS } from './questionsExpansionLanguages.js';
+import { EXPANSION_WEB_BACKEND_QUESTIONS } from './questionsExpansionWebBackend.js';
+import { EXPANSION_AI_CLOUD_SEC_QUESTIONS } from './questionsExpansionAiCloudSec.js';
+import { EXPANSION_DESIGN_SOFT_QUESTIONS } from './questionsExpansionDesignSoft.js';
+import { GENERAL_APTITUDE_QUESTIONS } from './questionsGeneralAptitude.js';
+import { GENERAL_READINESS_QUESTIONS } from './questionsGeneralReadiness.js';
 
 export const ASSESSMENT_QUESTIONS = [
   ...LANGUAGE_QUESTIONS,
   ...WEB_BACKEND_QUESTIONS,
   ...AI_CLOUD_SECURITY_QUESTIONS,
   ...DESIGN_SOFT_QUESTIONS,
+  ...EXPANSION_LANGUAGES_QUESTIONS,
+  ...EXPANSION_WEB_BACKEND_QUESTIONS,
+  ...EXPANSION_AI_CLOUD_SEC_QUESTIONS,
+  ...EXPANSION_DESIGN_SOFT_QUESTIONS,
+  ...GENERAL_APTITUDE_QUESTIONS,
+  ...GENERAL_READINESS_QUESTIONS,
 ];
 
 const skillBySlug = new Map(SKILL_CATALOG.map((s) => [s.slug, s]));

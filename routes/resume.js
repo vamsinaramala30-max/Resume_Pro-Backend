@@ -3,8 +3,9 @@ import crypto from 'crypto';
 import multer from 'multer';
 import { z } from 'zod';
 import { resumes, resumeVersions, users, careerProfiles } from '../lib/db.js';
-import { skillCatalog, userSkillRequirements } from '../lib/assessmentDb.js';
+import { skillCategories, skillCatalog, userSkillRequirements, assessmentResults } from '../lib/assessmentDb.js';
 import { evaluateFirstResumeGate, assertCanCreateResume } from '../services/assessmentGate.service.js';
+import { mergeSelectedSkillsIntoCareerProfile } from '../services/assessment.service.js';
 import authMiddleware, { requireVerifiedEmail } from '../middleware/auth.js';
 import isPremium from '../middleware/isPremium.js';
 import asyncHandler from '../middleware/asyncHandler.js';
@@ -34,6 +35,8 @@ export function createResumeRouter(deps = {}) {
   const versionsRepo = deps.resumeVersions || resumeVersions;
   const careerProfilesRepo = deps.careerProfiles || careerProfiles;
   const requirementsRepo = deps.userSkillRequirements || userSkillRequirements;
+  const resultsRepo = deps.assessmentResults || assessmentResults;
+  const categoriesRepo = deps.skillCategories || skillCategories;
   const skillsRepo = deps.skillCatalog || skillCatalog;
   const checkResumeCreationGate =
     deps.checkResumeCreationGate ||
@@ -106,6 +109,13 @@ const shareUpdateSchema = z.object({
   isPublic: z.boolean(),
   regenerateSlug: z.boolean().optional(),
   shareContactInfo: z.boolean().optional(),
+});
+
+const applyVerifiedSkillsSchema = z.object({
+  skillIds: z
+    .array(z.string().uuid('Invalid skill ID'))
+    .min(1, 'Select at least 1 verified skill')
+    .max(30),
 });
 
 const saveResumeSchema = z.object({
@@ -612,6 +622,95 @@ router.post(
     });
 
     res.json({ ok: true, resume: mapNormalizedResume(updated) });
+  })
+);
+
+// User-approved merge of verified assessed skills into resume.payload.skills ONLY
+// Never auto-modifies resumes or adds assessment scores as certifications.
+router.post(
+  '/:id/apply-verified-skills',
+  authMw,
+  validateParams(idParamSchema),
+  validateBody(applyVerifiedSkillsSchema),
+  asyncHandler(async (req, res) => {
+    const userId = req.user.id;
+    const existing = await resumesRepo.findOne({ id: req.params.id, userId });
+    if (!existing) {
+      throw new AppError({ statusCode: 404, code: 'NOT_FOUND', message: 'Resume not found', expose: true });
+    }
+
+    const requestedIds = Array.from(new Set(req.body.skillIds));
+    const [requirements, results, allSkills, allCategories] = await Promise.all([
+      requirementsRepo.listByUser(userId),
+      resultsRepo?.listByUser ? resultsRepo.listByUser(userId) : Promise.resolve([]),
+      skillsRepo.listActive(),
+      categoriesRepo?.listActive ? categoriesRepo.listActive() : Promise.resolve([]),
+    ]);
+
+    const reqBySkillId = new Map((requirements || []).map((r) => [r.skillId, r]));
+    const passedResultSkillIds = new Set((results || []).filter((r) => r.passed).map((r) => r.skillId));
+    const skillById = new Map((allSkills || []).map((s) => [s.id, s]));
+    const catById = new Map((allCategories || []).map((c) => [c.id, c]));
+
+    const verifiedSkills = [];
+    for (const skillId of requestedIds) {
+      const skill = skillById.get(skillId);
+      if (!skill) {
+        throw new AppError({
+          statusCode: 400,
+          code: 'INVALID_SKILL_SELECTION',
+          message: 'One or more selected skills were not found in the skill catalog.',
+          expose: true,
+        });
+      }
+      const cat = catById.get(skill.categoryId);
+      const track = skill.track || cat?.track || 'skill';
+      if (track === 'general') {
+        throw new AppError({
+          statusCode: 400,
+          code: 'GENERAL_MODULE_NOT_RESUME_SKILL',
+          message: `${skill.name} is a general readiness assessment and cannot be added as a resume skill.`,
+          expose: true,
+        });
+      }
+      const userReq = reqBySkillId.get(skillId);
+      const isVerified = userReq?.status === 'completed' || passedResultSkillIds.has(skillId);
+      if (!isVerified) {
+        throw new AppError({
+          statusCode: 403,
+          code: 'SKILL_NOT_VERIFIED',
+          message: `${skill.name} has not been verified by a passed assessment for this account.`,
+          expose: true,
+        });
+      }
+      verifiedSkills.push(skill);
+    }
+
+    const currentPayload = normalizeResumePayload(existing.payload, existing.templateId || 'ats');
+    const mergedSkills = mergeSelectedSkillsIntoCareerProfile(currentPayload, verifiedSkills, catById);
+    const nextPayload = normalizeResumePayload(
+      {
+        ...currentPayload,
+        skills: mergedSkills,
+        // Explicitly preserve existing certifications and experience untouched
+        certifications: currentPayload.certifications,
+        experience: currentPayload.experience,
+      },
+      existing.templateId || 'ats'
+    );
+
+    const atsScore = computeResumeAtsHeuristic(nextPayload);
+    const updated = await resumesRepo.update(existing.id, userId, {
+      payload: nextPayload,
+      schemaVersion: 2,
+      atsScore,
+    });
+
+    res.json({
+      ok: true,
+      addedSkills: verifiedSkills.map((s) => ({ id: s.id, name: s.name, slug: s.slug })),
+      resume: mapNormalizedResume(updated),
+    });
   })
 );
 
