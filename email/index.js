@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 
 // Log email configuration status on startup
 const startupConfig = getResendConfig();
-console.log("[email] ========== EMAIL SERVICE CONFIG ==========");
+console.log("[email] ========= EMAIL SERVICE CONFIG =========");
 console.log("[email] RESEND_API_KEY configured:", startupConfig.isConfigured);
 if (!startupConfig.isConfigured) {
   console.warn("[email] WARNING: No valid RESEND_API_KEY found in environment!");
