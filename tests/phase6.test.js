@@ -244,8 +244,12 @@ test('payment verify & webhook enforce signatures, ownership, and idempotent rep
     const catalog = await catalogRes.json();
     assert.equal(catalog.currency, 'INR');
     assert.equal(catalog.plans.find((plan) => plan.id === 'FREE')?.amountMajor, 0);
+    assert.equal(catalog.plans.find((plan) => plan.id === 'FREE')?.billingCycle, 'forever');
     assert.equal(catalog.plans.find((plan) => plan.id === 'PRO_MONTHLY')?.amountMinor, 4900);
+    assert.equal(catalog.plans.find((plan) => plan.id === 'PRO_MONTHLY')?.durationDays, 30);
     assert.equal(catalog.plans.find((plan) => plan.id === 'PRO_YEARLY')?.amountMinor, 49900);
+    assert.equal(catalog.plans.find((plan) => plan.id === 'PRO_YEARLY')?.durationDays, 365);
+    assert.equal(catalog.plans.some((plan) => plan.id === 'FOUNDER'), false);
 
     // 1. Invalid signature rejected
     const badSig = await request('/api/payment/verify', {
@@ -258,7 +262,7 @@ test('payment verify & webhook enforce signatures, ownership, and idempotent rep
     const createRes = await request('/api/payment/create-order', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token1 },
-      body: { plan: 'PRO_MONTHLY' },
+      body: { plan: 'PRO_MONTHLY', amount: 1 },
     });
     assert.equal(createRes.status, 200);
     assert.equal((await createRes.json()).amount, 4900);

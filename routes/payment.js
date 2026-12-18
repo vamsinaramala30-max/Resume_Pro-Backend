@@ -64,7 +64,7 @@ export function createPaymentRouter(deps = {}) {
       paymentsEnabled: isConfigured(),
       razorpayEnabled: isConfigured(),
       limits: billing.limits,
-      plans: Object.values(billing.plans),
+      plans: Object.values(billing.plans).filter((plan) => ['FREE', 'PRO_MONTHLY', 'PRO_YEARLY'].includes(plan.id)),
     });
   });
 

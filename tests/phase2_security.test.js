@@ -204,6 +204,13 @@ function buildSecurityHarness() {
       dbResumes.set(id, next);
       return { ...next };
     },
+    async softDelete(id, userId) {
+      const cur = dbResumes.get(id);
+      if (!cur || cur.userId !== userId || cur.deletedAt) return null;
+      const next = { ...cur, deletedAt: new Date().toISOString() };
+      dbResumes.set(id, next);
+      return { ...next };
+    },
     async count() {
       return Array.from(dbResumes.values()).filter((r) => !r.deletedAt).length;
     },
@@ -888,6 +895,12 @@ test('Phase 2 Security: IDOR, public resume contact redaction, URL XSS rejection
   const tokA = createTokens(userA.id, userA.email, 'user').accessToken;
   const tokB = createTokens(userB.id, userB.email, 'user').accessToken;
 
+  const unauthenticatedCreate = await ctx.request('/api/resume', {
+    method: 'POST',
+    body: { title: 'Anonymous resume', payload: { basics: { fullName: 'Anonymous' } } },
+  });
+  assert.equal(unauthenticatedCreate.status, 401);
+
   // 1. Unsafe URL rejected on resume create
   const badUrlRes = await ctx.request('/api/resume', {
     method: 'POST',
@@ -937,6 +950,11 @@ test('Phase 2 Security: IDOR, public resume contact redaction, URL XSS rejection
     body: { title: 'Stolen' },
   });
   assert.equal(crossPut.status, 404);
+  const crossDelete = await ctx.request(`/api/resume/${targetId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${tokB}` },
+  });
+  assert.equal(crossDelete.status, 404);
 
   // 4. Public share redacts personal email & phone by default
   const shareRes = await ctx.request(`/api/resume/${targetId}/share`, {
