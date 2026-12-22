@@ -452,6 +452,7 @@ function createRequestClient(app) {
 test('AI HTTP routes enforce auth, input validation, deterministic /analyze, and 503 when unconfigured', async () => {
   const prevJwt = process.env.JWT_SECRET;
   const prevKey = process.env.OPENAI_API_KEY;
+  const prevModel = process.env.OPENAI_CHAT_MODEL;
   process.env.JWT_SECRET = 'test-jwt-secret-phase4-at-least-32-chars';
   process.env.OPENAI_API_KEY = '';
 
@@ -479,6 +480,15 @@ test('AI HTTP routes enforce auth, input validation, deterministic /analyze, and
     const statusJson = await statusRes.json();
     assert.equal(statusRes.status, 200);
     assert.equal(statusJson.available, false);
+
+    process.env.OPENAI_API_KEY = 'sk-test';
+    process.env.OPENAI_CHAT_MODEL = 'gpt-4o-mini';
+    const configuredStatusRes = await request('/api/ai/status');
+    const configuredStatusJson = await configuredStatusRes.json();
+    assert.equal(configuredStatusRes.status, 200);
+    assert.equal(configuredStatusJson.provider, 'openai');
+    assert.equal(configuredStatusJson.model, 'gpt-4o-mini');
+    process.env.OPENAI_API_KEY = '';
 
     // Protected route rejects unauthenticated calls
     const unauthRes = await request('/api/ai/tailor', {
@@ -519,6 +529,8 @@ test('AI HTTP routes enforce auth, input validation, deterministic /analyze, and
     users.findById = origFindById;
     if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
     if (prevKey !== undefined) process.env.OPENAI_API_KEY = prevKey;
+    if (prevModel !== undefined) process.env.OPENAI_CHAT_MODEL = prevModel;
+    else delete process.env.OPENAI_CHAT_MODEL;
   }
 });
 
