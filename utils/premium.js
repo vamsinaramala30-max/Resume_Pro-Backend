@@ -111,6 +111,8 @@ export function getEffectiveUserResponse(user) {
     subscriptionStatus: getEffectiveSubscriptionStatus(user),
     subscriptionStartDate: user.subscriptionStartDate || null,
     subscriptionEndDate: founder ? null : (user.subscriptionEndDate || null),
+    cancelAtPeriodEnd: Boolean(user.cancelAtPeriodEnd),
+    subscriptionCancelledAt: user.subscriptionCancelledAt || null,
     isPremium: premium,
     isAdmin: role === 'admin',
     role,

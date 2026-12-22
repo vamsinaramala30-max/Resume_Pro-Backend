@@ -29,12 +29,15 @@ export function createPaymentRouter(deps = {}) {
 
   async function acknowledgeWebhook(req, res, details, body) {
     if (details.eventId && webhookEventsRepo?.recordIfNew) {
-      await webhookEventsRepo.recordIfNew({
+      const recorded = await webhookEventsRepo.recordIfNew({
         eventId: details.eventId,
         eventType: details.eventType,
         paymentId: details.paymentId,
         orderId: details.orderId,
       });
+      if (!recorded) {
+        return res.status(200).json({ ...body, idempotent: true });
+      }
     }
     return res.status(200).json(body);
   }

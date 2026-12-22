@@ -14,9 +14,6 @@ console.log("[email] RESEND_API_KEY configured:", startupConfig.isConfigured);
 if (!startupConfig.isConfigured) {
   console.warn("[email] WARNING: No valid RESEND_API_KEY found in environment!");
   console.warn("[email] Emails will NOT be delivered. Set RESEND_API_KEY in your .env file.");
-} else {
-  const maskedKey = startupConfig.resendKey.substring(0, 8) + "..." + startupConfig.resendKey.substring(startupConfig.resendKey.length - 4);
-  console.log("[email] RESEND_API_KEY:", maskedKey);
 }
 console.log("[email] EMAIL_FROM:", getSenderEmail());
 console.log("[email] ===========================================");

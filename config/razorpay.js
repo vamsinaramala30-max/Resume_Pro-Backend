@@ -14,10 +14,26 @@ function isPlaceholderSecret(val) {
 
 // Razorpay is optional - payment features will be disabled if not configured.
 export function isRazorpayConfigured() {
-  return (
-    !isPlaceholderSecret(process.env.RAZORPAY_KEY_ID) &&
-    !isPlaceholderSecret(process.env.RAZORPAY_KEY_SECRET)
-  );
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim() || '';
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || '';
+  const mode = (process.env.RAZORPAY_MODE || 'test').trim().toLowerCase();
+
+  if (
+    process.env.PAYMENTS_ENABLED?.trim().toLowerCase() === 'false' ||
+    isPlaceholderSecret(keyId) ||
+    isPlaceholderSecret(keySecret)
+  ) {
+    return false;
+  }
+
+  if (mode === 'test') return keyId.startsWith('rzp_test_');
+  if (mode === 'live') {
+    return (
+      keyId.startsWith('rzp_live_') &&
+      process.env.RAZORPAY_LIVE_BILLING_APPROVED === 'true'
+    );
+  }
+  return false;
 }
 
 export function getRazorpayClient() {

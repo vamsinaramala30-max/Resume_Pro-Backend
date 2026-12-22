@@ -18,9 +18,9 @@ export function getBillingConfig() {
 
   const proMonthlyPaise = toPositiveInt(
     process.env.PRO_MONTHLY_PRICE_PAISE || process.env.PRO_PRICE_PAISE,
-    99900
+    4900
   );
-  const proYearlyPaise = toPositiveInt(process.env.PRO_YEARLY_PRICE_PAISE, 799900);
+  const proYearlyPaise = toPositiveInt(process.env.PRO_YEARLY_PRICE_PAISE, 49900);
 
   return {
     currency,

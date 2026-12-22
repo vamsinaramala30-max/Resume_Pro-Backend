@@ -116,6 +116,10 @@ test('Razorpay config rejects placeholder keys and webhook secrets', () => {
     assert.equal(isRazorpayConfigured(), true);
     assert.equal(getRazorpayWebhookSecret(), 'wh_real123');
 
+    process.env.PAYMENTS_ENABLED = 'false';
+    assert.equal(isRazorpayConfigured(), false, 'payments can be explicitly disabled');
+    process.env.PAYMENTS_ENABLED = 'true';
+
     process.env.RAZORPAY_MODE = 'live';
     process.env.RAZORPAY_KEY_ID = 'rzp_live_real123';
     assert.equal(isRazorpayConfigured(), false, 'live payments require explicit approval');

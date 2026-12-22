@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { isEmailConfigured } from './email.js';
+import { isRazorpayConfigured } from './razorpay.js';
 
 // Load .env.local first (overrides .env in local development)
 dotenv.config({ path: '.env.local' });
@@ -52,7 +53,7 @@ function getConfiguredServices() {
       providers: isEmailConfigured() ? ['Resend'] : [],
     },
     razorpay: {
-      configured: hasEnv('RAZORPAY_KEY_ID') && hasEnv('RAZORPAY_KEY_SECRET'),
+      configured: isRazorpayConfigured(),
       name: 'Razorpay',
       keys: ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET'].filter((k) => !hasEnv(k)),
     },
