@@ -915,6 +915,9 @@ export function createAdminRouter(deps = {}) {
     readLimiter,
     validateParams(z.object({ entity: z.string().min(1), id: z.string().uuid('Invalid record ID') })),
     asyncHandler(async (req, res) => {
+      if (!supabaseAdmin) {
+        throw new AppError({ statusCode: 503, code: 'DB_UNAVAILABLE', message: 'Database is not configured.' });
+      }
       const cfg = getEntityConfig(req.params.entity);
       const { data, error } = await supabaseAdmin
         .from('data_change_history')

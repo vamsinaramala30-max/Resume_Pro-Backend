@@ -3,7 +3,7 @@ import OpenAI from 'openai';
 import { z } from 'zod';
 import AppError from '../shared/errors/AppError.js';
 import { normalizeResumePayload } from '../schemas/resume.schema.js';
-import { getSystemPrompt, summarizeResumeContextForPrompt } from './prompt.service.js';
+import { getSystemPrompt, summarizeResumeContextForPrompt, sanitizePromptData, validateAiGrounding } from './prompt.service.js';
 import { analyzeResumeDeterministic } from './atsAnalyzer.service.js';
 import { buildCanonicalAtsReport } from './atsContract.js';
 
@@ -653,9 +653,11 @@ Return ONLY a valid JSON object with keys:
   });
 
   const parsed = parseValidatedJson(result.content, summaryOutputSchema);
+  const grounding = validateAiGrounding(parsed.summary, userProfile);
   return {
     content: parsed.summary,
     rationale: parsed.rationale,
+    grounding,
     model: result.model,
     usage: result.usage,
   };
@@ -694,7 +696,7 @@ Strict rules:
 - For experience bullets, return one bullet per line without markdown bullets or numbering prefixes.
 
 <ORIGINAL_CONTENT>
-${String(content).slice(0, 5000)}
+${sanitizePromptData(content, 5000)}
 </ORIGINAL_CONTENT>
 
 Return ONLY a valid JSON object with keys:
@@ -710,10 +712,12 @@ Return ONLY a valid JSON object with keys:
   });
 
   const parsed = parseValidatedJson(result.content, improveOutputSchema);
+  const grounding = validateAiGrounding(parsed.improved, { ...context, originalContent: content });
   return {
     content: parsed.improved,
     explanation: parsed.explanation,
     changes: parsed.changes,
+    grounding,
     model: result.model,
     usage: result.usage,
   };
@@ -748,8 +752,8 @@ Strict rules:
 <CANDIDATE_RESUME>
 ${snapshot}
 </CANDIDATE_RESUME>
-${targetRole ? `\nTarget Role: ${String(targetRole).slice(0, 150)}` : ''}
-${jobDescription ? `\n<JOB_DESCRIPTION>\n${String(jobDescription).slice(0, 4000)}\n</JOB_DESCRIPTION>` : ''}
+${targetRole ? `\nTarget Role: ${sanitizePromptData(targetRole, 150)}` : ''}
+${jobDescription ? `\n<JOB_DESCRIPTION>\n${sanitizePromptData(jobDescription, 4000)}\n</JOB_DESCRIPTION>` : ''}
 
 Return ONLY a valid JSON object with keys:
 - "groups": [{ "category": string, "skills": [{ "name": string, "reason": string }] }]
@@ -797,7 +801,7 @@ NEVER invent achievements, work experience, education, certifications, or assess
 <CANDIDATE_RESUME>
 ${snapshot}
 </CANDIDATE_RESUME>
-${jobDescription ? `\n<JOB_DESCRIPTION>\n${String(jobDescription).slice(0, 4500)}\n</JOB_DESCRIPTION>` : ''}
+${jobDescription ? `\n<JOB_DESCRIPTION>\n${sanitizePromptData(jobDescription, 4500)}\n</JOB_DESCRIPTION>` : ''}
 
 Return ONLY a valid JSON object with keys:
 - "atsScore": integer 0-100 (realistic, transparent compatibility estimate)
@@ -926,9 +930,9 @@ Existing Skills: ${JSON.stringify(normalized.skills.map((g) => ({ category: g.ca
 Verified Assessed Skills (quiz proficiency only): ${assessedNotes || 'None'}
 </CANDIDATE_RESUME>
 
-${targetRole ? `Target Role Hint: ${String(targetRole).slice(0, 150)}` : ''}
+${targetRole ? `Target Role Hint: ${sanitizePromptData(targetRole, 150)}` : ''}
 <JOB_DESCRIPTION>
-${String(jobDescription).slice(0, 6000)}
+${sanitizePromptData(jobDescription, 6000)}
 </JOB_DESCRIPTION>
 
 Return ONLY a valid JSON object with keys:
@@ -1001,11 +1005,11 @@ Strict rules:
 ${snapshot}
 </CANDIDATE_RESUME>
 
-Target Role: ${String(targetRole || normalized.meta?.targetRole || normalized.basics?.headline || 'Target Position').slice(0, 150)}
-Company Name: ${String(companyName || 'Hiring Team').slice(0, 150)}
-Hiring Manager: ${String(hiringManager || 'Hiring Manager').slice(0, 120)}
-${additionalNotes ? `Candidate Notes: ${String(additionalNotes).slice(0, 600)}` : ''}
-${jobDescription ? `<JOB_DESCRIPTION>\n${String(jobDescription).slice(0, 5000)}\n</JOB_DESCRIPTION>` : ''}
+Target Role: ${sanitizePromptData(targetRole || normalized.meta?.targetRole || normalized.basics?.headline || 'Target Position', 150)}
+Company Name: ${sanitizePromptData(companyName || 'Hiring Team', 150)}
+Hiring Manager: ${sanitizePromptData(hiringManager || 'Hiring Manager', 120)}
+${additionalNotes ? `Candidate Notes: ${sanitizePromptData(additionalNotes, 600)}` : ''}
+${jobDescription ? `<JOB_DESCRIPTION>\n${sanitizePromptData(jobDescription, 5000)}\n</JOB_DESCRIPTION>` : ''}
 
 Return ONLY a valid JSON object with keys:
 - "subject": string (e.g., "Application for Senior Backend Engineer — ${candidateName}")
@@ -1022,15 +1026,23 @@ Return ONLY a valid JSON object with keys:
   });
 
   const parsed = parseValidatedJson(result.content, coverLetterOutputSchema);
+  const grounding = validateAiGrounding(parsed.body, enrichedContext);
   return {
     ...parsed,
+    grounding,
     _meta: { model: result.model, usage: result.usage },
   };
 }
 
 export async function suggestMetrics(role, industry, { signal = null } = {}) {
-  const prompt = `Suggest 5 concise, quantifiable resume bullet templates for a ${role} in ${industry}. Use [X%] / [$Y] / [N] placeholders so the candidate can fill in their real verified metrics.`;
-  return chatWithUsage([{ role: 'user', content: prompt }], { role, industry }, { signal });
+  const safeRole = sanitizePromptData(role || 'Professional', 120);
+  const safeIndustry = sanitizePromptData(industry || 'General', 120);
+  const prompt = `Suggest 5 concise, quantifiable resume bullet templates for the role and industry below. Use [X%] / [$Y] / [N] placeholders so the candidate can fill in their real verified metrics.
+<ROLE_CONTEXT>
+Role: ${safeRole}
+Industry: ${safeIndustry}
+</ROLE_CONTEXT>`;
+  return chatWithUsage([{ role: 'user', content: prompt }], { role: safeRole, industry: safeIndustry }, { signal });
 }
 
 export default {

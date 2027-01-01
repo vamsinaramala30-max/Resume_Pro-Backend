@@ -35,6 +35,14 @@ function validateRequired() {
       console.error('[FATAL] JWT_SECRET and JWT_REFRESH_SECRET must be at least 32 characters in production.');
       process.exit(1);
     }
+    if (hasEnv('ADMIN_JWT_SECRET') && (process.env.ADMIN_JWT_SECRET || '').length < 32) {
+      console.error('[FATAL] ADMIN_JWT_SECRET must be at least 32 characters in production.');
+      process.exit(1);
+    }
+    if (hasEnv('ADMIN_MFA_ENCRYPTION_KEY') && !/^[0-9a-fA-F]{64}$/.test(String(process.env.ADMIN_MFA_ENCRYPTION_KEY).trim())) {
+      console.error('[FATAL] ADMIN_MFA_ENCRYPTION_KEY must be a 64-character hex string in production.');
+      process.exit(1);
+    }
   }
   return missing;
 }

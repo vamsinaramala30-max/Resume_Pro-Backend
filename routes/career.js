@@ -1269,6 +1269,27 @@ export function createCareerRouter(deps = {}) {
     })
   );
 
+  async function enforceDocumentStorageQuota({ userId, incomingBytes = 0, isNewDocument = false }) {
+    if (typeof repos.careerDocuments?.getStorageUsageByUser !== 'function') return;
+    const [usage, user] = await Promise.all([
+      repos.careerDocuments.getStorageUsageByUser(userId),
+      repos.users?.findById ? repos.users.findById(userId).catch(() => null) : null,
+    ]);
+    const isPro = isActivePremium(user);
+    const maxDocs = isPro ? 100 : 15;
+    const maxBytes = isPro ? 250 * 1024 * 1024 : 25 * 1024 * 1024;
+    if ((isNewDocument && usage.documentCount >= maxDocs) || usage.totalBytes + incomingBytes > maxBytes) {
+      throw new AppError({
+        statusCode: 413,
+        code: 'STORAGE_QUOTA_EXCEEDED',
+        message: isPro
+          ? 'Document storage quota reached (100 documents / 250 MB).'
+          : 'Free document storage limit reached (15 documents / 25 MB). Upgrade to Pro for higher storage.',
+        expose: true,
+      });
+    }
+  }
+
   // Uploaded Career Documents (Private Storage)
   router.post(
     '/documents/upload',
@@ -1284,25 +1305,11 @@ export function createCareerRouter(deps = {}) {
         });
       }
 
-      if (typeof repos.careerDocuments?.getStorageUsageByUser === 'function') {
-        const [usage, user] = await Promise.all([
-          repos.careerDocuments.getStorageUsageByUser(req.user.id),
-          repos.users?.findById ? repos.users.findById(req.user.id).catch(() => null) : null,
-        ]);
-        const isPro = isActivePremium(user);
-        const maxDocs = isPro ? 100 : 15;
-        const maxBytes = isPro ? 250 * 1024 * 1024 : 25 * 1024 * 1024;
-        if (usage.documentCount >= maxDocs || usage.totalBytes + req.file.buffer.length > maxBytes) {
-          throw new AppError({
-            statusCode: 413,
-            code: 'STORAGE_QUOTA_EXCEEDED',
-            message: isPro
-              ? 'Document storage quota reached (100 documents / 250 MB).'
-              : 'Free document storage limit reached (15 documents / 25 MB). Upgrade to Pro for higher storage.',
-            expose: true,
-          });
-        }
-      }
+      await enforceDocumentStorageQuota({
+        userId: req.user.id,
+        incomingBytes: req.file.buffer.length,
+        isNewDocument: true,
+      });
 
       const folderId = req.body?.folderId ? String(req.body.folderId).trim() : null;
       if (folderId) {
@@ -1712,6 +1719,12 @@ export function createCareerRouter(deps = {}) {
       if (!existing) {
         throw new AppError({ statusCode: 404, code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.', expose: true });
       }
+
+      await enforceDocumentStorageQuota({
+        userId: req.user.id,
+        incomingBytes: req.file.buffer.length,
+        isNewDocument: false,
+      });
 
       const storedFile = await docService.upload({
         userId: req.user.id,

@@ -137,8 +137,9 @@ export async function incrementOtpAttempts({
   tokenType,
   tokenId = null,
   maxAttempts = 5,
+  client = supabaseAdmin,
 }) {
-  if (!supabaseAdmin) throw new Error("Supabase is not configured for OTP storage");
+  if (!client) throw new Error("Supabase is not configured for OTP storage");
 
   const table = otpTokenTable(tokenType);
   let targetId = tokenId;
@@ -146,7 +147,7 @@ export async function incrementOtpAttempts({
 
   if (!targetId) {
     const nowIso = new Date().toISOString();
-    const { data: token, error: fetchErr } = await supabaseAdmin
+    const { data: token, error: fetchErr } = await client
       .from(table)
       .select("id, attempts")
       .eq("user_id", userId)
@@ -162,8 +163,8 @@ export async function incrementOtpAttempts({
     currentAttempts = token.attempts || 0;
   }
 
-  if (typeof supabaseAdmin.rpc === "function") {
-    const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc("increment_otp_attempt_atomic", {
+  if (typeof client.rpc === "function") {
+    const { data: rpcData, error: rpcErr } = await client.rpc("increment_otp_attempt_atomic", {
       p_token_type: tokenType,
       p_token_id: targetId,
       p_max_attempts: maxAttempts,
@@ -179,8 +180,23 @@ export async function incrementOtpAttempts({
   }
 
   // Optimistic compare-and-swap fallback when RPC is unavailable
-  const baseAttempts = currentAttempts ?? 0;
-  const { data: updated, error: updErr } = await supabaseAdmin
+  if (currentAttempts === null) {
+    const { data: existingRow, error: readErr } = await client
+      .from(table)
+      .select("attempts")
+      .eq("id", targetId)
+      .maybeSingle();
+    if (readErr) {
+      throw new Error(`Failed to read OTP attempts: ${readErr.message}`);
+    }
+    if (!existingRow) return null;
+    currentAttempts = Number(existingRow.attempts || 0);
+  }
+  const baseAttempts = currentAttempts;
+  if (baseAttempts >= maxAttempts) {
+    return { id: targetId, attempts: baseAttempts, locked: true };
+  }
+  const { data: updated, error: updErr } = await client
     .from(table)
     .update({ attempts: baseAttempts + 1 })
     .eq("id", targetId)

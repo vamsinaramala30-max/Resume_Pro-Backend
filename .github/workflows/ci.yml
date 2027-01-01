@@ -269,10 +269,25 @@ jobs:
           AS $$
             SELECT '{}'::jsonb;
           $$;
+
+          CREATE SCHEMA IF NOT EXISTS storage;
+          CREATE TABLE IF NOT EXISTS storage.buckets (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            public BOOLEAN NOT NULL DEFAULT false,
+            file_size_limit BIGINT,
+            allowed_mime_types TEXT[]
+          );
           SQL
 
           APPLIED=0
           while IFS= read -r migration; do
+            base=$(basename "$migration")
+            # 027 is a manual-only owner bootstrap script requiring registered owner user
+            if [ "$base" = "027_owner_bootstrap_verification.sql" ]; then
+              echo "Skipping manual-only ${migration} in automated CI."
+              continue
+            fi
             echo "Applying ${migration}..."
             if ! psql -v ON_ERROR_STOP=1 -f "$migration" >/dev/null; then
               echo "::error file=${migration}::SQL migration failed: ${migration}"
@@ -330,7 +345,7 @@ jobs:
           while IFS= read -r migration; do
             base=$(basename "$migration")
             num=${base%%_*}
-            if [ "$((10#$num))" -lt 3 ]; then
+            if [ "$((10#$num))" -lt 3 ] || [ "$base" = "027_owner_bootstrap_verification.sql" ]; then
               continue
             fi
             echo "Replaying idempotent migration ${migration}..."
@@ -368,6 +383,112 @@ jobs:
           SQL
 
           echo "Verified idempotent replay across ${REPLAYED} migrations with invariant counts (${AFTER_COUNTS})."
+
+      - name: Test rollback 022-026 and clean re-apply in isolated CI PostgreSQL
+        shell: bash
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: ci_test
+          PGPASSWORD: ci_test_password_only
+          PGDATABASE: resume_pro_ci_test
+        run: |
+          set -euo pipefail
+          echo "Testing rollback_022_026.sql..."
+          psql -v ON_ERROR_STOP=1 -f scripts/rollback_022_026.sql >/dev/null
+          for m in migrations/022_*.sql migrations/023_*.sql migrations/024_*.sql migrations/025_*.sql migrations/026_*.sql; do
+            echo "Re-applying ${m} after rollback..."
+            psql -v ON_ERROR_STOP=1 -f "$m" >/dev/null
+          done
+          echo "Verified rollback and re-apply of 022-026."
+
+      - name: Run post-migration verification and security/permission assertions (022-026)
+        id: post_verify
+        shell: bash
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: ci_test
+          PGPASSWORD: ci_test_password_only
+          PGDATABASE: resume_pro_ci_test
+        run: |
+          set -euo pipefail
+          echo "Running scripts/postMigrationVerify022_027.sql (with isolated CI storage stub)..."
+          psql -v ON_ERROR_STOP=1 -f scripts/postMigrationVerify022_027.sql
+
+          echo "Asserting 022-026 tables, RLS, RPC security_definer, and role grants..."
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            v_tbl TEXT;
+            v_rls BOOLEAN;
+            v_fn TEXT;
+            v_secdef BOOLEAN;
+            v_cfg TEXT[];
+            v_cnt INTEGER;
+          BEGIN
+            FOREACH v_tbl IN ARRAY ARRAY[
+              'resume_usage',
+              'subscription_plans',
+              'user_subscriptions',
+              'payment_requests',
+              'payment_approvals',
+              'notifications'
+            ] LOOP
+              SELECT c.relrowsecurity INTO v_rls
+              FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relname = v_tbl;
+              IF v_rls IS NOT TRUE THEN
+                RAISE EXCEPTION 'RLS not enabled on public.%', v_tbl;
+              END IF;
+            END LOOP;
+
+            SELECT COUNT(*) INTO v_cnt
+            FROM public.subscription_plans
+            WHERE id IN ('FREE', 'PRO_MONTHLY', 'PRO_YEARLY');
+            IF v_cnt <> 3 THEN
+              RAISE EXCEPTION 'Expected 3 seeded subscription_plans, found %', v_cnt;
+            END IF;
+
+            SELECT COUNT(*) INTO v_cnt
+            FROM storage.buckets
+            WHERE id IN ('avatars', 'career-documents', 'payment-proofs');
+            IF v_cnt <> 3 THEN
+              RAISE EXCEPTION 'Expected 3 storage buckets in stub, found %', v_cnt;
+            END IF;
+
+            FOREACH v_fn IN ARRAY ARRAY[
+              'public.approve_payment_request(uuid, uuid, text)',
+              'public.reject_payment_request(uuid, uuid, text)'
+            ] LOOP
+              SELECT p.prosecdef, p.proconfig INTO v_secdef, v_cfg
+              FROM pg_proc p
+              WHERE p.oid = to_regprocedure(v_fn);
+
+              IF v_secdef IS NOT TRUE THEN
+                RAISE EXCEPTION 'Function % must be SECURITY DEFINER', v_fn;
+              END IF;
+              IF NOT ('search_path=public, pg_temp' = ANY(COALESCE(v_cfg, ARRAY[]::text[]))) THEN
+                RAISE EXCEPTION 'Function % missing SET search_path = public, pg_temp', v_fn;
+              END IF;
+              IF NOT has_function_privilege('service_role', v_fn, 'EXECUTE') THEN
+                RAISE EXCEPTION 'service_role must have EXECUTE on %', v_fn;
+              END IF;
+              IF has_function_privilege('anon', v_fn, 'EXECUTE') THEN
+                RAISE EXCEPTION 'anon must NOT have EXECUTE on %', v_fn;
+              END IF;
+              IF has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
+                RAISE EXCEPTION 'authenticated must NOT have EXECUTE on %', v_fn;
+              END IF;
+              IF has_function_privilege('public', v_fn, 'EXECUTE') THEN
+                RAISE EXCEPTION 'PUBLIC must NOT have EXECUTE on %', v_fn;
+              END IF;
+            END LOOP;
+          END
+          $$;
+          SQL
+          echo "Verified postMigrationVerify022_027.sql and all 022-026 security/permission assertions."
 
       - name: Publish migration check summary
         if: always()
