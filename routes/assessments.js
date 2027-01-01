@@ -2,6 +2,10 @@ import express from 'express';
 import authMiddleware from '../middleware/auth.js';
 import { recordSecurityAudit } from '../services/auditLog.service.js';
 import adminMiddleware from '../middleware/admin.js';
+import {
+  adminAuthMiddleware,
+  requirePermission as defaultRequirePermission,
+} from '../middleware/adminAuth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { validateBody, validateParams } from '../middleware/validate.js';
 import {
@@ -26,7 +30,15 @@ import {
   assessmentAttemptQuestions,
   assessmentResponses,
   assessmentResults,
+  professionalDomains,
+  professionalRoles,
+  roleSkillMappings,
 } from '../lib/assessmentDb.js';
+import {
+  PROFESSIONAL_DOMAINS,
+  PROFESSIONAL_ROLES,
+  ROLE_SKILL_MAPPINGS,
+} from '../data/assessmentCatalog/categories.js';
 import {
   skillIdParamSchema,
   attemptIdParamSchema,
@@ -86,6 +98,9 @@ export function createAssessmentsRouter(deps = {}) {
     skillCategories: deps.skillCategories || skillCategories,
     skillCatalog: deps.skillCatalog || skillCatalog,
     skillTopics: deps.skillTopics || skillTopics,
+    professionalDomains: deps.professionalDomains || professionalDomains,
+    professionalRoles: deps.professionalRoles || professionalRoles,
+    roleSkillMappings: deps.roleSkillMappings || roleSkillMappings,
     assessmentQuestions: deps.assessmentQuestions || assessmentQuestions,
     userSkillRequirements: deps.userSkillRequirements || userSkillRequirements,
     assessmentAttempts: deps.assessmentAttempts || assessmentAttempts,
@@ -94,7 +109,13 @@ export function createAssessmentsRouter(deps = {}) {
     assessmentResults: deps.assessmentResults || assessmentResults,
   };
   const authMw = deps.authMiddleware || authMiddleware;
-  const adminMw = deps.adminMiddleware || adminMiddleware;
+  const legacyAdminMode = Boolean(deps.adminMiddleware && !deps.adminAuthMiddleware);
+  const adminMw = deps.adminAuthMiddleware || deps.adminMiddleware || adminAuthMiddleware;
+  const requireAdminPerm = (code) => {
+    if (deps.requirePermission) return deps.requirePermission(code);
+    if (legacyAdminMode) return (req, res, next) => next();
+    return defaultRequirePermission(code);
+  };
   const readLimiter = deps.assessmentReadLimiter || assessmentReadLimiter;
   const startLimiter = deps.assessmentStartLimiter || assessmentStartLimiter;
   const answerLimiter = deps.assessmentAnswerLimiter || assessmentAnswerLimiter;
@@ -103,13 +124,55 @@ export function createAssessmentsRouter(deps = {}) {
   const router = express.Router();
 
   async function loadCatalogMaps() {
-    const [categories, skills] = await Promise.all([
+    const [categories, skills, domains, roles, roleMappings] = await Promise.all([
       repos.skillCategories.listActive(),
       repos.skillCatalog.listActive(),
+      typeof repos.professionalDomains?.listActive === 'function'
+        ? repos.professionalDomains.listActive().catch(() => PROFESSIONAL_DOMAINS)
+        : Promise.resolve(PROFESSIONAL_DOMAINS),
+      typeof repos.professionalRoles?.listActive === 'function'
+        ? repos.professionalRoles.listActive().catch(() => PROFESSIONAL_ROLES)
+        : Promise.resolve(PROFESSIONAL_ROLES),
+      typeof repos.roleSkillMappings?.listActive === 'function'
+        ? repos.roleSkillMappings.listActive().catch(() => ROLE_SKILL_MAPPINGS)
+        : Promise.resolve(ROLE_SKILL_MAPPINGS),
     ]);
     const categoriesById = new Map(categories.map((c) => [c.id, c]));
-    const skillsById = new Map(skills.map((s) => [s.id, s]));
-    return { categories, skills, categoriesById, skillsById };
+    const domainsById = new Map(domains.map((d) => [d.id, d]));
+    const domainsBySlug = new Map(domains.map((d) => [d.slug, d]));
+    const rolesBySlug = new Map(roles.map((r) => [r.slug, r]));
+    const enrichedSkills = skills.map((s) => {
+      const cat = categoriesById.get(s.categoryId);
+      const dom = domainsBySlug.get(s.domainSlug);
+      return {
+        ...s,
+        categorySlug: cat?.slug || s.categorySlug || '',
+        categoryName: cat?.name || '',
+        domainSlug: s.domainSlug || dom?.slug || 'software-development',
+        domainName: dom?.name || '',
+        assessmentEligible: s.assessmentEligible !== false,
+      };
+    });
+    const skillsById = new Map(enrichedSkills.map((s) => [s.id, s]));
+    const enrichedRoles = roles.map((r) => {
+      const dom = domainsById.get(r.domainId) || domainsBySlug.get(r.domainSlug);
+      return {
+        ...r,
+        domainSlug: dom?.slug || r.domainSlug || '',
+        domainName: dom?.name || '',
+      };
+    });
+    return {
+      categories,
+      skills: enrichedSkills,
+      domains,
+      roles: enrichedRoles,
+      roleMappings,
+      categoriesById,
+      skillsById,
+      domainsBySlug,
+      rolesBySlug,
+    };
   }
 
   async function loadUserGateContext(userId) {
@@ -305,34 +368,82 @@ export function createAssessmentsRouter(deps = {}) {
     asyncHandler(async (req, res) => {
       const kind = String(req.query.kind || '').trim();
       const categorySlug = String(req.query.category || '').trim().toLowerCase();
+      const domainSlug = String(req.query.domain || '').trim().toLowerCase();
+      const roleSlug = String(req.query.role || '').trim().toLowerCase();
       const search = String(req.query.search || '').trim().toLowerCase();
 
-      const { categories, skills, categoriesById } = await loadCatalogMaps();
-      const filtered = skills
-        .map((s) => {
-          const cat = categoriesById.get(s.categoryId);
-          return {
-            ...s,
-            categorySlug: cat?.slug || '',
-            categoryName: cat?.name || '',
-          };
-        })
-        .filter((s) => {
-          if (kind && ['technical', 'non_technical'].includes(kind) && s.skillKind !== kind) return false;
-          if (categorySlug && s.categorySlug.toLowerCase() !== categorySlug) return false;
-          if (search) {
-            const matchesName = s.name.toLowerCase().includes(search);
-            const matchesDesc = s.description.toLowerCase().includes(search);
-            const matchesTopic = (s.topics || []).some((t) => t.name.toLowerCase().includes(search));
-            if (!matchesName && !matchesDesc && !matchesTopic) return false;
-          }
-          return true;
-        });
+      const { categories, skills, domains, roles, roleMappings, rolesBySlug } = await loadCatalogMaps();
+      const targetRole = roleSlug ? rolesBySlug.get(roleSlug) : null;
+      const roleSkillIds = targetRole
+        ? new Set(roleMappings.filter((m) => m.roleId === targetRole.id).map((m) => m.skillId))
+        : null;
+
+      const filtered = skills.filter((s) => {
+        if (kind && ['technical', 'non_technical'].includes(kind) && s.skillKind !== kind) return false;
+        if (categorySlug && s.categorySlug.toLowerCase() !== categorySlug) return false;
+        if (domainSlug && String(s.domainSlug || '').toLowerCase() !== domainSlug) return false;
+        if (roleSkillIds && !roleSkillIds.has(s.id)) return false;
+        if (search) {
+          const matchesName = s.name.toLowerCase().includes(search);
+          const matchesDesc = s.description.toLowerCase().includes(search);
+          const matchesCat = s.categoryName.toLowerCase().includes(search);
+          const matchesDomain = s.domainName.toLowerCase().includes(search);
+          const matchesTopic = (s.topics || []).some((t) => t.name.toLowerCase().includes(search));
+          if (!matchesName && !matchesDesc && !matchesCat && !matchesDomain && !matchesTopic) return false;
+        }
+        return true;
+      });
 
       res.json({
         ok: true,
+        domains,
+        roles,
         categories,
         skills: filtered,
+        roleSkillMappings: roleMappings,
+      });
+    })
+  );
+
+  router.get(
+    '/roles/:roleSlug/skills',
+    authMw,
+    readLimiter,
+    asyncHandler(async (req, res) => {
+      const roleSlug = String(req.params.roleSlug || '').trim().toLowerCase();
+      const { roles, roleMappings, skillsById, rolesBySlug } = await loadCatalogMaps();
+      const role = rolesBySlug.get(roleSlug) || roles.find((r) => r.name.toLowerCase() === roleSlug);
+      if (!role) {
+        throw new AppError({
+          statusCode: 404,
+          code: 'ROLE_NOT_FOUND',
+          message: 'Professional role not found',
+          expose: true,
+        });
+      }
+
+      const mappings = roleMappings
+        .filter((m) => m.roleId === role.id)
+        .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+
+      const recommendedSkills = mappings
+        .map((m) => {
+          const skill = skillsById.get(m.skillId);
+          if (!skill) return null;
+          return {
+            ...skill,
+            priority: m.priority || 'recommended',
+            recommendedDifficulty: m.recommendedDifficulty || 'comprehensive',
+          };
+        })
+        .filter(Boolean);
+
+      res.json({
+        ok: true,
+        role,
+        technicalSkills: recommendedSkills.filter((s) => s.skillKind === 'technical'),
+        nonTechnicalSkills: recommendedSkills.filter((s) => s.skillKind === 'non_technical'),
+        recommendedSkills,
       });
     })
   );
@@ -364,6 +475,7 @@ export function createAssessmentsRouter(deps = {}) {
           careerObjective: careerProfile?.careerObjective || careerProfile?.summary || '',
           primaryTargetRole:
             careerProfile?.primaryTargetRole || careerProfile?.targetRoles?.[0] || careerProfile?.headline || '',
+          professionalField: careerProfile?.professionalField || '',
           targetRoles: careerProfile?.targetRoles || [],
           educationLevel: careerProfile?.educationLevel || '',
           experienceLevel: careerProfile?.experienceLevel || '',
@@ -372,6 +484,9 @@ export function createAssessmentsRouter(deps = {}) {
           recommendedDifficulty: recommendDifficultyForExperience(careerProfile?.experienceLevel || ''),
         },
         requirements,
+        domains: catalog.domains,
+        roles: catalog.roles,
+        roleSkillMappings: catalog.roleMappings,
         categories: catalog.categories,
         skills: catalog.skills,
         gate,
@@ -422,6 +537,7 @@ export function createAssessmentsRouter(deps = {}) {
       const updatedProfile = await repos.careerProfiles.upsertOnboarding(userId, {
         careerObjective: body.careerObjective,
         primaryTargetRole: body.primaryTargetRole,
+        professionalField: body.professionalField || '',
         targetRoles,
         educationLevel: body.educationLevel,
         experienceLevel: body.experienceLevel,
@@ -461,6 +577,7 @@ export function createAssessmentsRouter(deps = {}) {
           completedAt: updatedProfile.onboardingCompletedAt,
           careerObjective: updatedProfile.careerObjective,
           primaryTargetRole: updatedProfile.primaryTargetRole,
+          professionalField: updatedProfile.professionalField || body.professionalField || '',
           targetRoles: updatedProfile.targetRoles,
           educationLevel: updatedProfile.educationLevel,
           experienceLevel: updatedProfile.experienceLevel,
@@ -677,6 +794,15 @@ export function createAssessmentsRouter(deps = {}) {
     const skill = await repos.skillCatalog.findById(skillId);
     if (!skill || !skill.isActive) {
       throw new AppError({ statusCode: 404, code: 'SKILL_NOT_FOUND', message: 'Skill not found or inactive', expose: true });
+    }
+
+    if (skill.assessmentEligible === false) {
+      throw new AppError({
+        statusCode: 422,
+        code: 'ASSESSMENT_NOT_ELIGIBLE',
+        message: `${skill.name} is tracked as a catalog/profile skill and does not have an interactive assessment yet.`,
+        expose: true,
+      });
     }
 
     const careerProfile = await repos.careerProfiles.findByUser(userId);
@@ -1135,6 +1261,7 @@ export function createAssessmentsRouter(deps = {}) {
     '/admin/skills',
     authMw,
     adminMw,
+    requireAdminPerm('taxonomy.write'),
     validateBody(adminSkillCreateSchema),
     asyncHandler(async (req, res) => {
       const category = await repos.skillCategories.findById(req.body.categoryId);
@@ -1157,6 +1284,7 @@ export function createAssessmentsRouter(deps = {}) {
     '/admin/questions',
     authMw,
     adminMw,
+    requireAdminPerm('questions.write'),
     validateBody(adminQuestionCreateSchema),
     asyncHandler(async (req, res) => {
       const skill = await repos.skillCatalog.findById(req.body.skillId);

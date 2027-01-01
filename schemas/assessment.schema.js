@@ -42,6 +42,12 @@ export const onboardingSchema = z.object({
     .trim()
     .min(2, 'Target job role is required')
     .max(120, 'Target job role cannot exceed 120 characters'),
+  professionalField: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .default(''),
   targetRoles: z
     .array(z.string().trim().min(1).max(120))
     .max(12)
@@ -57,7 +63,7 @@ export const onboardingSchema = z.object({
   selectedSkillIds: z
     .array(z.string().uuid('Invalid skill ID selected'))
     .min(1, 'Select at least 1 skill to assess')
-    .max(12, 'You can select up to 12 skills at once'),
+    .max(25, 'You can select up to 25 skills at once'),
   preferredDifficulty: z.enum(DIFFICULTY_MODES).optional().default('comprehensive'),
   syncToCareerProfile: z.boolean().optional().default(true),
 });
@@ -66,7 +72,7 @@ export const addSkillsSchema = z.object({
   skillIds: z
     .array(z.string().uuid('Invalid skill ID'))
     .min(1, 'Select at least 1 skill')
-    .max(12, 'Cannot add more than 12 skills at once'),
+    .max(25, 'Cannot add more than 25 skills at once'),
   targetDifficulty: z.enum(DIFFICULTY_MODES).optional().default('comprehensive'),
   syncToCareerProfile: z.boolean().optional().default(true),
 });

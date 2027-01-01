@@ -155,3 +155,30 @@ export const assessmentSubmitLimiter = rateLimit({
   keyGenerator: userOrIpKey,
   message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many submission requests. Please try again shortly.' } },
 });
+
+export const adminReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 180,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many admin read requests. Please slow down.' } },
+});
+
+export const adminWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many admin write requests. Please wait a moment.' } },
+});
+
+export const adminMfaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKey,
+  message: { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many MFA verification attempts. Please wait 15 minutes.' } },
+});

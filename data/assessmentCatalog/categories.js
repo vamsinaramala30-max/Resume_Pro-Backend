@@ -1,4 +1,12 @@
 import { deterministicUuid } from './helpers.js';
+import {
+  EXTRA_RAW_CATEGORIES,
+  EXTRA_RAW_SKILLS,
+  EXISTING_SKILL_DOMAIN_MAP,
+  PROFESSIONAL_DOMAINS,
+  PROFESSIONAL_ROLES,
+  ROLE_SKILL_MAPPINGS,
+} from './domainsAndRoles.js';
 
 export const DEFAULT_PROFICIENCY_THRESHOLDS = {
   foundation: 0,
@@ -59,7 +67,7 @@ const RAW_CATEGORIES = [
   },
 ];
 
-export const SKILL_CATEGORIES = RAW_CATEGORIES.map((c) => ({
+export const SKILL_CATEGORIES = [...RAW_CATEGORIES, ...EXTRA_RAW_CATEGORIES].map((c) => ({
   id: deterministicUuid(`category:${c.slug}`),
   ...c,
   isActive: true,
@@ -391,32 +399,42 @@ const RAW_SKILLS = [
   },
 ];
 
-export const SKILL_CATALOG = RAW_SKILLS.map((s) => ({
+const ALL_RAW_SKILLS = [...RAW_SKILLS, ...EXTRA_RAW_SKILLS];
+
+export const SKILL_CATALOG = ALL_RAW_SKILLS.map((s) => ({
   id: deterministicUuid(`skill:${s.slug}`),
   slug: s.slug,
   name: s.name,
   categoryId: deterministicUuid(`category:${s.categorySlug}`),
   categorySlug: s.categorySlug,
+  domainSlug: s.domainSlug || EXISTING_SKILL_DOMAIN_MAP[s.slug] || 'software-development',
   skillKind: s.skillKind,
   description: s.description,
-  topics: s.topics.map((t, idx) => ({
+  topics: (s.topics || []).map((t, idx) => ({
     id: deterministicUuid(`topic:${s.slug}:${t.slug}`),
     slug: t.slug,
     name: t.name,
     description: t.description,
     displayOrder: idx + 1,
   })),
-  supportedQuestionTypes: s.supportedQuestionTypes,
+  supportedQuestionTypes: s.supportedQuestionTypes || ['mcq', 'multi_select', 'conceptual', 'scenario'],
   supportedDifficulties: ['beginner', 'intermediate', 'advanced'],
-  defaultTimeLimitSeconds: s.defaultTimeLimitSeconds,
-  defaultQuestionCount: s.defaultQuestionCount,
-  passingScorePercent: s.passingScorePercent,
+  difficultyLevels: s.difficultyLevels || ['beginner', 'intermediate', 'advanced'],
+  defaultTimeLimitSeconds: s.defaultTimeLimitSeconds ?? 900,
+  defaultQuestionCount: s.defaultQuestionCount ?? 8,
+  passingScorePercent: s.passingScorePercent ?? 50,
   proficiencyThresholds: { ...DEFAULT_PROFICIENCY_THRESHOLDS },
   retakeCooldownMinutes: 0,
   assessmentVersion: 1,
   isActive: true,
   displayOrder: s.displayOrder,
 }));
+
+export {
+  PROFESSIONAL_DOMAINS,
+  PROFESSIONAL_ROLES,
+  ROLE_SKILL_MAPPINGS,
+};
 
 export const SKILL_TOPICS = SKILL_CATALOG.flatMap((skill) =>
   skill.topics.map((topic) => ({

@@ -671,11 +671,11 @@ function buildValidAnswerPayloadForQuestion(q) {
   return { text: q.answerKey.referenceAnswer };
 }
 
-test('Catalog & Question Bank Integrity: all 228 questions score accurately on reference solutions and reject empty/starter inputs', () => {
-  assert.equal(SKILL_CATEGORIES.length, 7);
-  assert.equal(SKILL_CATALOG.length, 19);
-  assert.equal(SKILL_TOPICS.length, 57);
-  assert.equal(ASSESSMENT_QUESTIONS.length, 228);
+test('Catalog & Question Bank Integrity: all questions score accurately on reference solutions and reject empty/starter inputs', () => {
+  assert.ok(SKILL_CATEGORIES.length >= 18, `Expected >= 18 categories, got ${SKILL_CATEGORIES.length}`);
+  assert.ok(SKILL_CATALOG.length >= 70, `Expected >= 70 skills, got ${SKILL_CATALOG.length}`);
+  assert.ok(SKILL_TOPICS.length >= 140, `Expected >= 140 topics, got ${SKILL_TOPICS.length}`);
+  assert.ok(ASSESSMENT_QUESTIONS.length >= 265, `Expected >= 265 questions, got ${ASSESSMENT_QUESTIONS.length}`);
 
   const seenQuestionIds = new Set();
   for (const q of ASSESSMENT_QUESTIONS) {
@@ -1199,4 +1199,135 @@ test('Security, Legacy Protection, Expiry, Cooldown & Admin Extensibility', asyn
   const allNames = merged.flatMap((g) => g.items || []);
   assert.ok(allNames.includes('GraphQL'));
   assert.ok(allNames.includes('Python'));
+});
+
+test('Skill Taxonomy, Role-Based Skill Mapping, Search & Filtering across 16+ Domains', async () => {
+  const { request } = createInMemoryAssessmentStore();
+  const h = { 'x-test-user-id': 'user-new-1' };
+
+  // 1) Full catalog returns domains, roles, categories, skills, and mappings
+  const catRes = await request('GET', '/api/assessments/catalog', { headers: h });
+  assert.equal(catRes.status, 200);
+  assert.ok(catRes.body.domains.length >= 16, 'Expected at least 16 professional domains');
+  assert.ok(catRes.body.roles.length >= 25, 'Expected at least 25 professional roles');
+  assert.ok(catRes.body.skills.length >= 70, 'Expected at least 70 skills');
+
+  // 2) Role-based skill mapping for key roles
+  const expectedRoles = [
+    {
+      slug: 'data-analyst',
+      tech: ['SQL', 'Excel', 'Python', 'Statistics', 'Power BI', 'Tableau', 'Data Cleaning', 'Data Visualization'],
+      nonTech: ['Communication', 'Critical Thinking', 'Analytical Thinking', 'Problem Solving', 'Presentation Skills'],
+    },
+    {
+      slug: 'software-developer',
+      tech: ['Python', 'Java', 'JavaScript', 'TypeScript', 'SQL'],
+      nonTech: ['Problem Solving', 'Communication', 'Critical Thinking'],
+    },
+    {
+      slug: 'cybersecurity-analyst',
+      tech: ['Cybersecurity', 'Network Security & Firewalls', 'SIEM & SOC Operations'],
+      nonTech: ['Critical Thinking', 'Analytical Thinking', 'Problem Solving'],
+    },
+    {
+      slug: 'ui-ux-designer',
+      tech: ['UI/UX', 'Figma', 'Wireframing & Prototyping', 'User Research & Usability Testing'],
+      nonTech: ['Empathy & Active Listening', 'Communication', 'Presentation Skills'],
+    },
+    {
+      slug: 'digital-marketing-specialist',
+      tech: ['SEO (Search Engine Optimization)', 'Google Analytics & Attribution', 'Social Media Marketing', 'Content Marketing'],
+      nonTech: ['Analytical Thinking', 'Communication', 'Presentation Skills'],
+    },
+  ];
+
+  for (const spec of expectedRoles) {
+    const roleRes = await request('GET', `/api/assessments/roles/${spec.slug}/skills`, { headers: h });
+    assert.equal(roleRes.status, 200, `Role ${spec.slug} should return 200`);
+    const techNames = roleRes.body.technicalSkills.map((s) => s.name);
+    const nonTechNames = roleRes.body.nonTechnicalSkills.map((s) => s.name);
+    for (const expectedTech of spec.tech) {
+      assert.ok(techNames.includes(expectedTech), `Role ${spec.slug} missing technical skill ${expectedTech}`);
+    }
+    for (const expectedNonTech of spec.nonTech) {
+      assert.ok(nonTechNames.includes(expectedNonTech), `Role ${spec.slug} missing non-technical skill ${expectedNonTech}`);
+    }
+  }
+
+  // 3) Technical vs Non-Technical filtering
+  const techOnly = await request('GET', '/api/assessments/catalog?kind=technical', { headers: h });
+  assert.equal(techOnly.status, 200);
+  assert.ok(techOnly.body.skills.length > 0);
+  assert.ok(techOnly.body.skills.every((s) => s.skillKind === 'technical'));
+
+  const nonTechOnly = await request('GET', '/api/assessments/catalog?kind=non_technical', { headers: h });
+  assert.equal(nonTechOnly.status, 200);
+  assert.ok(nonTechOnly.body.skills.length >= 10);
+  assert.ok(nonTechOnly.body.skills.every((s) => s.skillKind === 'non_technical'));
+
+  // 4) Case-insensitive partial search & domain/category combination
+  const powerSearch = await request('GET', '/api/assessments/catalog?domain=data-analytics&search=power', { headers: h });
+  assert.equal(powerSearch.status, 200);
+  assert.ok(powerSearch.body.skills.some((s) => s.slug === 'power-bi'));
+
+  // Search does not confuse target roles with individual skills
+  const roleNameSearch = await request('GET', '/api/assessments/catalog?search=Data%20Analyst', { headers: h });
+  assert.equal(roleNameSearch.status, 200);
+  assert.ok(!roleNameSearch.body.skills.some((s) => s.name === 'Data Analyst'));
+
+  // Empty search returns 0 skills cleanly
+  const emptySearch = await request('GET', '/api/assessments/catalog?search=zzz_nonexistent_skill_999', { headers: h });
+  assert.equal(emptySearch.status, 200);
+  assert.equal(emptySearch.body.skills.length, 0);
+
+  // 5) Onboarding saves professionalField, role, and selected skills; adding more preserves existing results
+  const excelSkill = catRes.body.skills.find((s) => s.slug === 'excel');
+  const critSkill = catRes.body.skills.find((s) => s.slug === 'critical-thinking');
+  assert.ok(excelSkill && excelSkill.assessmentEligible);
+  assert.ok(critSkill && critSkill.assessmentEligible);
+
+  const obRes = await request('PUT', '/api/assessments/onboarding', {
+    headers: h,
+    body: {
+      careerObjective: 'Transitioning into Data Analytics to build executive BI dashboards and clean SQL pipelines.',
+      professionalField: 'data-analytics',
+      primaryTargetRole: 'Data Analyst',
+      educationLevel: 'bachelor',
+      experienceLevel: 'entry',
+      selectedSkillIds: [excelSkill.id],
+      syncToCareerProfile: true,
+    },
+  });
+  assert.equal(obRes.status, 200);
+  assert.equal(obRes.body.onboarding.professionalField, 'data-analytics');
+  assert.equal(obRes.body.onboarding.primaryTargetRole, 'Data Analyst');
+
+  // Complete Excel assessment
+  const startRes = await request('POST', `/api/assessments/skills/${excelSkill.id}/start`, { headers: h, body: {} });
+  assert.equal(startRes.status, 201);
+  const answers = startRes.body.questions.map((q) => {
+    const qId = q.questionId || q.id;
+    const fullQ = ASSESSMENT_QUESTIONS.find((item) => item.id === qId);
+    return { questionId: qId, answerPayload: buildValidAnswerPayloadForQuestion(fullQ) };
+  });
+  const submitRes = await request('POST', `/api/assessments/attempts/${startRes.body.attempt.id}/submit`, {
+    headers: h,
+    body: { answers },
+  });
+  assert.equal(submitRes.status, 200);
+  assert.equal(submitRes.body.result.passed, true);
+
+  // Add Critical Thinking later and verify Excel completed result is preserved
+  const addRes = await request('POST', '/api/assessments/skills', {
+    headers: h,
+    body: { skillIds: [critSkill.id], syncToCareerProfile: true },
+  });
+  assert.equal(addRes.status, 201);
+
+  const dashRes = await request('GET', '/api/assessments/dashboard', { headers: h });
+  assert.equal(dashRes.status, 200);
+  const excelReq = dashRes.body.requirements.find((r) => r.skillId === excelSkill.id);
+  const critReq = dashRes.body.requirements.find((r) => r.skillId === critSkill.id);
+  assert.equal(excelReq.status, 'completed');
+  assert.equal(critReq.status, 'pending');
 });
