@@ -66,10 +66,17 @@ function assertSafeCookieOrigin(req) {
           expose: true,
         });
       }
+      return;
     } catch (err) {
       if (err instanceof AppError) throw err;
     }
   }
+  throw new AppError({
+    statusCode: 403,
+    code: 'CSRF_BLOCKED',
+    message: 'Origin or Referer header required for cookie-authenticated request.',
+    expose: true,
+  });
 }
 
 export function createAuthRouter(deps = {}) {
@@ -128,13 +135,18 @@ export function createAuthRouter(deps = {}) {
   }
 
   async function recordFailedAttempt(email, user = null) {
-    const existingMem = accountLockoutStore.get(email) || { failedAttempts: 0, lockedUntil: 0 };
+    const existingMem = accountLockoutStore.get(email) || { failedAttempts: 0, lockedUntil: 0, lastAttemptAt: 0 };
     const dbAttempts = Number(user?.failedLoginAttempts || 0);
     const prevAttempts = Math.max(existingMem.failedAttempts, dbAttempts);
     const newFailedAttempts = prevAttempts + 1;
     const locked = newFailedAttempts >= MAX_FAILED_ATTEMPTS;
-    const lockedUntilMs = locked ? Date.now() + LOCKOUT_DURATION : 0;
-    accountLockoutStore.set(email, { failedAttempts: newFailedAttempts, lockedUntil: lockedUntilMs });
+    const now = Date.now();
+    const lockedUntilMs = locked ? now + LOCKOUT_DURATION : 0;
+    if (accountLockoutStore.size >= 10000 && !accountLockoutStore.has(email)) {
+      const oldestKey = accountLockoutStore.keys().next().value;
+      if (oldestKey !== undefined) accountLockoutStore.delete(oldestKey);
+    }
+    accountLockoutStore.set(email, { failedAttempts: newFailedAttempts, lockedUntil: lockedUntilMs, lastAttemptAt: now });
 
     if (user?.id) {
       await usersRepo
@@ -162,7 +174,9 @@ export function createAuthRouter(deps = {}) {
   setInterval(() => {
     const now = Date.now();
     for (const [email, lockout] of accountLockoutStore.entries()) {
-      if (lockout.lockedUntil > 0 && now > lockout.lockedUntil) accountLockoutStore.delete(email);
+      const expiredLock = lockout.lockedUntil > 0 && now > lockout.lockedUntil;
+      const stalePartial = lockout.lockedUntil === 0 && now - (lockout.lastAttemptAt || 0) > LOCKOUT_DURATION;
+      if (expiredLock || stalePartial) accountLockoutStore.delete(email);
     }
   }, 5 * 60 * 1000).unref();
 

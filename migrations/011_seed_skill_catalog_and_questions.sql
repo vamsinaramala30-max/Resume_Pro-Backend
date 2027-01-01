@@ -4,7 +4,7 @@
 -- Prerequisite: 010_skill_assessment_engine.sql
 -- Safe & Idempotent: Upserts catalog metadata & reviewed question bank without
 -- disturbing any user assessments, attempts, or historical results.
--- Generated counts: 7 categories, 19 skills, 57 topics, 228 questions
+-- Generated counts: 18 categories, 70 skills, 143 topics, 265 questions
 -- ============================================================================
 
 BEGIN;
@@ -66,6 +66,105 @@ ON CONFLICT (slug) DO UPDATE SET
   updated_at = NOW();
 INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
 VALUES ('1447cb05-05cf-420a-99a0-0e1919ce58b0', 'professional-core', 'Professional & Cognitive Skills', 'non_technical', 'Cross-functional communication, structured problem solving, and technical leadership.', 7, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('4fb3068f-8654-426e-ba68-7d0991bbc8fb', 'data-analytics-bi', 'Data Analytics & BI', 'technical', 'Spreadsheets, BI dashboards, statistical analysis, data cleaning, and storytelling.', 8, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('12f93c25-d3ae-4381-a0d1-e91e8b98fb55', 'networking-infrastructure', 'Networking & Infrastructure', 'technical', 'Network protocols, routing, switching, firewalls, and infrastructure monitoring.', 9, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('27eb3ed1-267d-4b53-8185-a475996b19b4', 'ui-ux-product-design', 'UI/UX & Product Design', 'technical', 'Design tools, wireframing, user research, usability testing, and design systems.', 10, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('f0e3e178-0ba6-4c2b-bdc0-d86f85edda5b', 'digital-marketing-growth', 'Digital Marketing & Growth', 'technical', 'Search engine optimization, paid media, analytics, content, and email campaigns.', 11, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('804a26b6-70a3-4a12-b07c-1b4f64b6b2c9', 'finance-accounting', 'Finance & Accounting', 'technical', 'Financial modeling, GAAP/IFRS accounting, budgeting, auditing, and tax.', 12, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('5c6e6a59-8519-4040-9110-af6f4d3ea8af', 'human-resources-people', 'Human Resources & People Ops', 'technical', 'Recruiting, HRIS, people analytics, compensation, and compliance.', 13, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('f0c52f91-bf7a-4232-9704-092fe9bc4986', 'business-operations', 'Business & Project Management', 'technical', 'Project delivery, Agile/Scrum, business analysis, and operations.', 14, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('51f30b36-dc41-435e-9e78-1c4217dba7e3', 'healthcare-clinical', 'Healthcare & Clinical Ops', 'technical', 'Clinical workflows, HIPAA compliance, EHR/health informatics, and patient care.', 15, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('4c9be9b7-c87f-4963-b4b7-55540cb3786e', 'engineering-manufacturing', 'Engineering & Quality', 'technical', 'CAD, Six Sigma, systems engineering, and manufacturing operations.', 16, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('2cf845d3-594b-4ca4-99e0-2ccebcc8c382', 'education-training', 'Education & Instructional Design', 'technical', 'Curriculum development, LMS platforms, pedagogy, and learner assessment.', 17, true)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  kind = EXCLUDED.kind,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_categories (id, slug, name, kind, description, display_order, is_active)
+VALUES ('4d00f4e4-d57b-4f35-b7b1-abe651ca5208', 'sales-revenue', 'Sales & Revenue Operations', 'technical', 'B2B prospecting, CRM management, pipeline forecasting, and account growth.', 18, true)
 ON CONFLICT (slug) DO UPDATE SET
   name = EXCLUDED.name,
   kind = EXCLUDED.kind,
@@ -607,6 +706,1434 @@ ON CONFLICT (slug) DO UPDATE SET
   is_active = EXCLUDED.is_active,
   display_order = EXCLUDED.display_order,
   updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'b4fb5d74-0e53-431c-90d0-51cb2c236497', 'excel', 'Excel', '4fb3068f-8654-426e-ba68-7d0991bbc8fb', 'technical',
+  'Pivot tables, XLOOKUP/INDEX-MATCH, Power Query, conditional logic, and spreadsheet modeling.', '[{"id":"53e1e5b7-e2e4-4f27-a744-5e68b8d3fb36","slug":"excel-formulas-lookup","name":"Formulas & Lookup Functions","description":"XLOOKUP, INDEX/MATCH, SUMIFS, and nested logic","displayOrder":1},{"id":"b1c34e15-766c-4c37-aba1-33e3df1d2896","slug":"excel-pivots-powerquery","name":"Pivot Tables & Power Query","description":"Data aggregation, grouping, and repeatable transforms","displayOrder":2},{"id":"87e131a4-5fda-4791-b681-116d32c032d9","slug":"excel-modeling-audit","name":"Data Validation & Modeling","description":"Error handling, dynamic ranges, and auditability","displayOrder":3}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 20
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '2e661dca-40e9-46d1-b432-5e7127b37a8a', 'statistics', 'Statistics', '4fb3068f-8654-426e-ba68-7d0991bbc8fb', 'technical',
+  'Descriptive statistics, probability distributions, confidence intervals, and hypothesis testing.', '[{"id":"7dfd9f70-699a-46e2-b966-216ad266af0d","slug":"stats-descriptive","name":"Central Tendency & Dispersion","description":"Mean, median, variance, standard deviation, and outliers","displayOrder":1},{"id":"f1243ac9-5f53-4a65-89b7-59580167aaed","slug":"stats-inference","name":"Hypothesis Testing & p-values","description":"t-tests, chi-square, confidence intervals, and Type I/II errors","displayOrder":2},{"id":"5511b219-8990-49eb-a627-14518d2cf884","slug":"stats-correlation","name":"Correlation & Regression","description":"Pearson/Spearman correlation, linear regression, and confounding","displayOrder":3}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 21
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '0f93754a-d83e-4b90-8cf5-edab0b6524bb', 'power-bi', 'Power BI', '4fb3068f-8654-426e-ba68-7d0991bbc8fb', 'technical',
+  'DAX measures, star-schema data modeling, Power Query ETL, and interactive executive dashboards.', '[{"id":"309e5ef4-2b03-4a9a-b37b-c3501278b260","slug":"pbi-modeling-dax","name":"Data Modeling & DAX","description":"Star schema, CALCULATE, filter context, and measures vs columns","displayOrder":1},{"id":"8a3ad329-42d0-4763-a98e-7d0f0f659517","slug":"pbi-powerquery","name":"Power Query & ETL","description":"Query folding, merging, appending, and data types","displayOrder":2},{"id":"684bbc76-2e55-4d17-a294-8efb236233b5","slug":"pbi-visuals-rls","name":"Dashboards & Row-Level Security","description":"Drill-through, KPI cards, and RLS governance","displayOrder":3}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 22
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'd84312f3-82a7-4b17-b091-df1bcee97a49', 'tableau', 'Tableau', '4fb3068f-8654-426e-ba68-7d0991bbc8fb', 'technical',
+  'Calculated fields, LOD expressions, table calculations, and interactive storyboards.', '[{"id":"3b79afeb-13ef-4eb5-9d4c-07a8927a215a","slug":"tab-dimensions-measures","name":"Dimensions, Measures & Shelves","description":"Discrete vs continuous, aggregations, and marks","displayOrder":1},{"id":"1ad9e73c-7561-498c-9c7e-47cc015fce62","slug":"tab-lod-calcs","name":"LOD & Table Calculations","description":"FIXED/INCLUDE/EXCLUDE and running totals","displayOrder":2},{"id":"c1061be0-6e3e-4664-b741-e2b8fb396ab1","slug":"tab-dashboards","name":"Interactive Dashboards & Filters","description":"Filter actions, parameters, and performance optimization","displayOrder":3}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 23
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '012c83f7-dc2b-4088-85b0-c83e10707cee', 'data-cleaning', 'Data Cleaning', '4fb3068f-8654-426e-ba68-7d0991bbc8fb', 'technical',
+  'Handling missing values, deduplication, schema standardization, outlier detection, and validation.', '[{"id":"0752590b-a0f8-41e3-ac68-8ce213b3a0b6","slug":"dc-missing-duplicates","name":"Missing Data & Deduplication","description":"Imputation strategies, null semantics, and composite key dedup","displayOrder":1},{"id":"63853f21-2e86-4406-9be6-4b821da57468","slug":"dc-standardization","name":"Type Normalization & Parsing","description":"Date/timezone parsing, encoding, and string normalization","displayOrder":2},{"id":"30c83548-e638-4750-8c2a-4251a16a0122","slug":"dc-quality-checks","name":"Outliers & Data Quality Rules","description":"Anomaly detection, referential integrity, and assertions","displayOrder":3}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 24
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '5f259890-d93b-4d2f-9e3e-8510e1fdf215', 'data-visualization', 'Data Visualization', '4fb3068f-8654-426e-ba68-7d0991bbc8fb', 'technical',
+  'Chart selection, visual encoding, color accessibility, and executive data storytelling.', '[{"id":"0f225b66-d992-4caf-acbe-72a44b6aa6c5","slug":"dv-chart-selection","name":"Chart Selection & Encoding","description":"Choosing bar, line, scatter, heatmap, or distribution plots","displayOrder":1},{"id":"675c0164-24ca-4da6-9760-a59c55c040da","slug":"dv-integrity","name":"Visual Integrity & Accessibility","description":"Zero baselines, avoiding chartjunk, and colorblind-safe palettes","displayOrder":2},{"id":"74f9680d-bccc-4b07-b234-c2fd45e4020c","slug":"dv-storytelling","name":"Executive Storytelling","description":"Annotations, hierarchy, and action-oriented KPI design","displayOrder":3}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 25
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '5e7cac0f-989a-4458-869f-8574f0d0c8d3', 'r-programming', 'R Programming', '7204950c-0e20-482f-8d72-0395d8d2c15c', 'technical',
+  'Statistical computing, tidyverse data manipulation, ggplot2 visualization, and modeling.', '[{"id":"530da375-1a41-4f49-a79c-ae1fbdff8518","slug":"r-tidyverse","name":"Data Wrangling with Tidyverse","description":"dplyr pipelines, tidyr, and data frames","displayOrder":1},{"id":"7647a0b4-6109-44ec-a937-541c9149bf4d","slug":"r-stats-viz","name":"Statistical Modeling & ggplot2","description":"Linear models, hypothesis tests, and grammar of graphics","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 26
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '897ee6ad-ffbb-4303-b3cb-777c8be138ab', 'apache-spark', 'Apache Spark', '7204950c-0e20-482f-8d72-0395d8d2c15c', 'technical',
+  'Distributed data processing, Spark SQL, partitioning, and PySpark transformations.', '[{"id":"2daa619b-2e67-47eb-b117-98518d765555","slug":"spark-core","name":"DataFrames, Transformations & Actions","description":"Lazy evaluation, DAGs, and catalyst optimizer","displayOrder":1},{"id":"65bf4eae-60f9-4094-97a8-7cd0715a4649","slug":"spark-perf","name":"Partitioning & Shuffle Tuning","description":"Broadcast joins, skew mitigation, and caching","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 27
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'bbf7ac89-7948-4ce9-b986-cf9fd1fd9d5b', 'deep-learning', 'Deep Learning', '7204950c-0e20-482f-8d72-0395d8d2c15c', 'technical',
+  'Neural networks, backpropagation, CNNs, Transformers, and training stability.', '[{"id":"a3885e3d-926c-4c20-88e2-4f86be7388fa","slug":"dl-architectures","name":"Neural Architectures","description":"MLPs, CNNs, RNNs, and Transformer attention","displayOrder":1},{"id":"522e2fff-46a6-4440-8249-d7fcf8773294","slug":"dl-training","name":"Optimization & Regularization","description":"Adam, batch/layer norm, dropout, and vanishing gradients","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 28
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'e571e5ad-3d86-4aa0-8641-f93b328eee6f', 'nlp-llms', 'NLP & LLMs', '7204950c-0e20-482f-8d72-0395d8d2c15c', 'technical',
+  'Tokenization, embeddings, RAG architectures, prompt engineering, and evaluation.', '[{"id":"e00390db-5b64-41d3-8ee9-d04fbc4c0da2","slug":"nlp-embeddings","name":"Text Processing & Embeddings","description":"Tokenizers, semantic search, and vector indexing","displayOrder":1},{"id":"9b2c80ea-f0bb-4861-84a9-71ec73c09e78","slug":"nlp-rag-eval","name":"RAG & LLM Evaluation","description":"Grounding, chunking strategies, and hallucination metrics","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 29
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '52d57497-a4c8-4f49-be1b-ba5878f5fb6e', 'mlops', 'MLOps', '7204950c-0e20-482f-8d72-0395d8d2c15c', 'technical',
+  'Model registries, feature stores, CI/CD for ML, and production drift monitoring.', '[{"id":"69b3b4e0-d84e-4b84-8d65-688e77d0de6c","slug":"mlops-pipelines","name":"Training & Deployment Pipelines","description":"Reproducibility, experiment tracking, and model serving","displayOrder":1},{"id":"b219e65a-3c23-4736-b2a6-2f94b1b858a6","slug":"mlops-monitoring","name":"Drift & Reliability","description":"Data drift, concept drift, and shadow deployments","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 30
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '68cf12cd-56ea-489e-9176-7423c54afb2a', 'kubernetes', 'Kubernetes', 'cc0687ad-3398-49cf-8fac-d85d22cfe4b3', 'technical',
+  'Pods, deployments, services, ingress, RBAC, and cluster troubleshooting.', '[{"id":"7b19205f-2476-4a35-ade4-09ef4f76f92b","slug":"k8s-workloads","name":"Pods, Deployments & Services","description":"ReplicaSets, rolling updates, readiness/liveness probes","displayOrder":1},{"id":"95d138d7-843b-47f2-8164-0a9244234863","slug":"k8s-security","name":"Config, Secrets & RBAC","description":"Namespaces, network policies, and resource limits","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 31
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '75e7ed9e-3df6-4d01-b85b-0e617ee2e205', 'terraform', 'Terraform (IaC)', 'cc0687ad-3398-49cf-8fac-d85d22cfe4b3', 'technical',
+  'Declarative infrastructure, state management, modules, and drift detection.', '[{"id":"5fbf2b1c-bc72-470c-969b-8bc55792aff0","slug":"tf-state","name":"State, Modules & Workspaces","description":"Remote state locking, reusable modules, and plan/apply","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 32
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '0b6f0307-689d-4c84-9c09-f85dcf58ea2b', 'tcp-ip', 'TCP/IP & Network Protocols', '12f93c25-d3ae-4381-a0d1-e91e8b98fb55', 'technical',
+  'OSI model, IPv4/IPv6 subnetting, TCP handshakes, DNS, DHCP, and HTTP/TLS.', '[{"id":"ec73bf2c-2715-4cb3-a390-b72006ab320c","slug":"net-osi-subnetting","name":"OSI Model & Subnetting","description":"CIDR, IP addressing, ARP, and packet encapsulation","displayOrder":1},{"id":"16231149-b31e-49e2-86eb-a6d5535ba985","slug":"net-tcp-dns","name":"TCP/UDP, DNS & DHCP","description":"Three-way handshake, ports, DNS resolution, and leases","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 33
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '675e23c1-ee91-4004-9386-6009dee6cd9f', 'routing-switching', 'Routing & Switching', '12f93c25-d3ae-4381-a0d1-e91e8b98fb55', 'technical',
+  'VLANs, trunking, STP, OSPF, BGP fundamentals, and Layer 2/3 troubleshooting.', '[{"id":"1090afd3-4903-4dd7-99aa-e5ddc9078ef9","slug":"rs-layer2","name":"VLANs & Switching","description":"802.1Q trunking, MAC tables, and spanning tree","displayOrder":1},{"id":"7037233e-7a5a-4270-a660-5bff286dd2dc","slug":"rs-layer3","name":"Static & Dynamic Routing","description":"OSPF, BGP peering, and route tables","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 34
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '5de81ff3-4a90-4850-9f40-b11b890b64e7', 'network-security', 'Network Security & Firewalls', '12f93c25-d3ae-4381-a0d1-e91e8b98fb55', 'technical',
+  'Stateful firewalls, VPNs, IDS/IPS, zero-trust segmentation, and packet analysis.', '[{"id":"6fc727b2-3ddf-49d3-a55d-ffe4a6e4ef1f","slug":"nsec-firewalls-vpn","name":"Firewalls, ACLs & VPNs","description":"Ingress/egress rules, IPsec/WireGuard, and DMZ design","displayOrder":1},{"id":"5c6a39ec-2a08-4c3e-abdc-33db04f84c06","slug":"nsec-monitoring","name":"IDS/IPS & Traffic Analysis","description":"Packet capture, anomaly detection, and micro-segmentation","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 35
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '79e03571-63e5-4d86-b566-b05b4aaeb1bd', 'penetration-testing', 'Penetration Testing', '549ca087-0f42-4b30-9526-817118dfbd7e', 'technical',
+  'Reconnaissance, vulnerability assessment, exploitation ethics, and remediation reporting.', '[{"id":"6860e941-316b-4cc3-ba99-4b3b538cf5f6","slug":"pentest-recon","name":"Enumeration & Vulnerability Scanning","description":"Attack surface mapping and CVSS prioritization","displayOrder":1},{"id":"7a917a4e-9a5a-49b9-ae4c-d72afa3437b1","slug":"pentest-reporting","name":"Exploitation & Remediation","description":"Proof-of-concept validation and risk communication","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 36
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'ad88f975-917d-4557-9d6a-8fdba1287a43', 'siem-soc', 'SIEM & SOC Operations', '549ca087-0f42-4b30-9526-817118dfbd7e', 'technical',
+  'Log correlation, alert triage, incident containment, and MITRE ATT&CK mapping.', '[{"id":"0778a31c-c5d2-4138-9f79-37b0d21776b2","slug":"soc-triage","name":"Alert Triage & Log Analysis","description":"False positive filtering, correlation rules, and IOCs","displayOrder":1},{"id":"c6eab70c-8696-48fa-929b-7a824f6a5560","slug":"soc-ir","name":"Incident Response & Containment","description":"Playbooks, forensics preservation, and post-incident review","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 37
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'fdf8fe4c-a8dd-4d1c-83b5-f14aa57580da', 'figma', 'Figma', '27eb3ed1-267d-4b53-8185-a475996b19b4', 'technical',
+  'Auto-layout, component variants, design tokens, interactive prototyping, and dev handoff.', '[{"id":"aaeedb99-4e40-4d00-a422-ffff2def5e36","slug":"figma-components","name":"Components, Variants & Auto-Layout","description":"Responsive constraints, nested components, and tokens","displayOrder":1},{"id":"039ba3f8-cdc0-4402-b1b4-5ab4ad2b55b0","slug":"figma-handoff","name":"Prototyping & Developer Handoff","description":"Interactive flows, specs, and design system hygiene","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 38
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'f28c8922-b0ae-4755-ac65-e372cce3426e', 'user-research', 'User Research & Usability Testing', '27eb3ed1-267d-4b53-8185-a475996b19b4', 'technical',
+  'User interviews, usability test moderation, synthesis, personas, and journey mapping.', '[{"id":"42ec7a79-5d0f-4b41-ab9a-758512da1c36","slug":"uxr-methods","name":"Qualitative & Quantitative Methods","description":"Moderated tests, surveys, and bias-free questioning","displayOrder":1},{"id":"73d118ac-f08b-41f1-8ec2-f87b0d37ea89","slug":"uxr-synthesis","name":"Synthesis & Actionable Insights","description":"Affinity mapping, severity ratings, and journey maps","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 39
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'c5a47275-97da-4562-8e79-e766ece94bc3', 'wireframing-prototyping', 'Wireframing & Prototyping', '27eb3ed1-267d-4b53-8185-a475996b19b4', 'technical',
+  'Low-to-high fidelity flows, information architecture, and rapid iteration.', '[{"id":"74c1429f-b04a-49f3-97d6-8e2a25ed9f26","slug":"wp-ia","name":"Information Architecture & Flows","description":"Task flows, navigation hierarchy, and edge-case states","displayOrder":1},{"id":"a64d4d61-6837-4919-8e00-a90adacb8b2f","slug":"wp-validation","name":"Interactive Prototyping","description":"Micro-interactions and early concept validation","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 40
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'dd7d10d8-6fd4-4f1f-878f-b7523e9df1b3', 'seo', 'SEO (Search Engine Optimization)', 'f0e3e178-0ba6-4c2b-bdc0-d86f85edda5b', 'technical',
+  'Technical SEO, keyword intent, on-page optimization, Core Web Vitals, and link strategy.', '[{"id":"68ebe9a2-7106-4609-aec3-6fafc959f8e6","slug":"seo-technical","name":"Technical SEO & Crawling","description":"Sitemaps, canonicals, robots.txt, and structured data","displayOrder":1},{"id":"564c6756-ceb1-4cab-8743-fef6dffebc60","slug":"seo-onpage","name":"Keyword Intent & On-Page","description":"Search intent, internal linking, and content hierarchy","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 41
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'd9a61908-ab41-43af-96c0-ad97ecece61c', 'google-analytics', 'Google Analytics & Attribution', 'f0e3e178-0ba6-4c2b-bdc0-d86f85edda5b', 'technical',
+  'GA4 event tracking, conversion funnels, UTM governance, and channel attribution.', '[{"id":"22694440-1a36-4f33-97e4-09f59b4fba05","slug":"ga-events","name":"Events, Conversions & UTMs","description":"GA4 event model, funnel drop-off, and campaign tagging","displayOrder":1},{"id":"b21814b5-2572-4c3e-8768-f2a2bedfe458","slug":"ga-attribution","name":"Attribution & Cohort Analysis","description":"ROAS, CAC, LTV, and multi-touch attribution","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 42
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '7daaf618-0252-4904-b9b9-50a2263a6324', 'social-media-marketing', 'Social Media Marketing', 'f0e3e178-0ba6-4c2b-bdc0-d86f85edda5b', 'technical',
+  'Channel strategy, audience growth, paid social targeting, and engagement metrics.', '[{"id":"c9abcd5c-5913-44ab-a92a-dacd3d2804d4","slug":"smm-strategy","name":"Platform Strategy & Content","description":"Format fit, community building, and publishing cadence","displayOrder":1},{"id":"d1b2a25b-32b0-4fea-83b7-1c997839b480","slug":"smm-metrics","name":"Paid Social & Performance","description":"CTR, CPM, CPA, and creative A/B testing","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 43
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'aba6fa21-9587-4795-a6b1-039ae5d6e75c', 'content-marketing', 'Content Marketing', 'f0e3e178-0ba6-4c2b-bdc0-d86f85edda5b', 'technical',
+  'Editorial strategy, funnel-aligned copywriting, distribution, and content ROI.', '[{"id":"7bae4518-812f-4ae3-b554-d3eba89c9ccf","slug":"cm-funnel","name":"Funnel & Editorial Strategy","description":"TOFU/MOFU/BOFU mapping and audience pain points","displayOrder":1},{"id":"57f0ad24-2fa1-404f-8331-13976a5bba64","slug":"cm-distribution","name":"Distribution & Conversion","description":"Repurposing, CTAs, and measuring content-assisted pipeline","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 44
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'e42d6f75-0694-48b5-8945-693a9ff281a6', 'sem-paid-ads', 'SEM & Paid Advertising', 'f0e3e178-0ba6-4c2b-bdc0-d86f85edda5b', 'technical',
+  'Google Ads bidding, keyword match types, Quality Score, and landing page conversion.', '[{"id":"8b5deab3-c318-4de0-b1c5-e25070efa272","slug":"sem-campaigns","name":"Campaign Structure & Bidding","description":"Match types, negative keywords, and ROAS bidding","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 45
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '8a515463-8ecd-4235-a2a8-c6488d953230', 'email-marketing', 'Email Marketing & Automation', 'f0e3e178-0ba6-4c2b-bdc0-d86f85edda5b', 'technical',
+  'Lifecycle drip sequences, segmentation, deliverability, and open/click optimization.', '[{"id":"db0f38a5-deec-48d0-92a0-a37683bef628","slug":"em-lifecycle","name":"Segmentation & Deliverability","description":"SPF/DKIM/DMARC, list hygiene, and A/B testing","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 46
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '98a2abc3-70cf-4ba7-9543-049afbfaa5a6', 'financial-modeling', 'Financial Modeling', '804a26b6-70a3-4a12-b07c-1b4f64b6b2c9', 'technical',
+  'Three-statement modeling, DCF valuation, sensitivity analysis, and scenario forecasting.', '[{"id":"e02be9f7-f9cc-4088-bfb6-bc92fa1f9051","slug":"fm-statements","name":"Three-Statement & DCF Modeling","description":"Income statement, balance sheet, cash flow linkage","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 47
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '8e523269-342d-49ed-844b-1475a53be8b0', 'accounting-principles', 'Accounting Principles (GAAP/IFRS)', '804a26b6-70a3-4a12-b07c-1b4f64b6b2c9', 'technical',
+  'Accrual accounting, revenue recognition, general ledger reconciliation, and financial statements.', '[{"id":"ce934f77-acf1-4c3f-b7d9-ef03164ad1bc","slug":"acc-gaap","name":"Accruals, Reconciliation & Reporting","description":"Debits/credits, journal entries, and close checklists","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 48
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'dd1a7162-3bd5-4895-9521-b77a93b2f4fa', 'budgeting-forecasting', 'Budgeting & Forecasting', '804a26b6-70a3-4a12-b07c-1b4f64b6b2c9', 'technical',
+  'Variance analysis, rolling forecasts, cost-center planning, and KPI tracking.', '[{"id":"dfa90878-0dd3-4b43-b324-fd96214ca22e","slug":"bf-variance","name":"Variance Analysis & Rolling Forecasts","description":"Budget vs actuals, driver-based planning","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 49
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'd5d0e822-b2ff-403f-8f1f-db53877ac48c', 'talent-acquisition', 'Talent Acquisition & Sourcing', '5c6e6a59-8519-4040-9110-af6f4d3ea8af', 'technical',
+  'Structured interviewing, candidate sourcing, ATS pipelines, and offer calibration.', '[{"id":"ed60fabc-04f4-40c4-aba6-b56ffb4f0525","slug":"ta-sourcing","name":"Sourcing & Structured Interviews","description":"Rubrics, bias reduction, and pipeline conversion","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 50
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '864d0af8-3efd-4ab8-8820-8185f6e7bcd8', 'hr-analytics', 'HR Analytics & HRIS', '5c6e6a59-8519-4040-9110-af6f4d3ea8af', 'technical',
+  'Attrition analysis, workforce planning, compensation benchmarking, and HRIS workflows.', '[{"id":"28d981e6-c30c-4118-9822-21b927c67d33","slug":"hra-metrics","name":"People Metrics & Retention","description":"Turnover, time-to-fill, eNPS, and headcount planning","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 51
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '9e686ff1-2fba-4451-9493-bcd6fa552170', 'employee-relations', 'Employee Relations & Compliance', '5c6e6a59-8519-4040-9110-af6f4d3ea8af', 'technical',
+  'Labor compliance, policy administration, performance improvement, and workplace mediation.', '[{"id":"a55c4668-0113-434c-9e1d-3ebe162cd09f","slug":"er-policy","name":"Policy & Workplace Compliance","description":"Investigations, documentation, and fair process","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 52
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'e19c3a86-0d53-410d-b1ce-e15e6487f4cf', 'project-management', 'Project Management', 'f0c52f91-bf7a-4232-9704-092fe9bc4986', 'technical',
+  'Scope, schedule, risk management, RACI ownership, and milestone delivery.', '[{"id":"ac793acf-b41c-4227-9bf7-49f57f869c7b","slug":"pm-planning-risk","name":"Scope, Schedule & Risk Management","description":"Critical path, risk registers, and change control","displayOrder":1},{"id":"d926278d-b5c7-455a-ba18-a183d66e42eb","slug":"pm-execution","name":"Stakeholder Alignment & Delivery","description":"RACI matrices, status reporting, and dependency tracking","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 53
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'f458969a-200c-492a-8667-928dd21c9d77', 'agile-scrum', 'Agile & Scrum', 'f0c52f91-bf7a-4232-9704-092fe9bc4986', 'technical',
+  'Sprint planning, backlog refinement, velocity, Kanban flow, and retrospectives.', '[{"id":"40df09e4-f013-4c61-8f6e-325fc3dc5619","slug":"ag-scrum-events","name":"Scrum Events & Artifacts","description":"Sprint goals, Definition of Done, and backlog prioritization","displayOrder":1},{"id":"a2aa9377-0963-4978-9226-6f9a68bde8b6","slug":"ag-kanban","name":"Flow Metrics & Continuous Improvement","description":"WIP limits, cycle time, and actionable retrospectives","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 54
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'e7e29772-a726-471d-93db-b12a78575b76', 'business-analysis', 'Business Analysis', 'f0c52f91-bf7a-4232-9704-092fe9bc4986', 'technical',
+  'Requirements elicitation, BPMN process mapping, gap analysis, and acceptance criteria.', '[{"id":"aa42b6ba-58be-4f54-ac60-bee6c43b7500","slug":"ba-requirements","name":"Requirements & Process Modeling","description":"User stories, BRDs, and current-to-future state mapping","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 55
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'a503b752-bb82-40fc-8ceb-e9ca49cd70aa', 'healthcare-compliance', 'Healthcare Compliance & HIPAA', '51f30b36-dc41-435e-9e78-1c4217dba7e3', 'technical',
+  'PHI privacy, HIPAA safeguards, clinical audit readiness, and regulatory standards.', '[{"id":"9b5b6817-423c-4701-8ba4-ae5dab9ef574","slug":"hc-hipaa","name":"HIPAA Privacy & Security Rules","description":"Minimum necessary standard, breach notification, and access logs","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 56
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '02a3209c-3ed6-49b1-877c-d1992f8417be', 'health-informatics', 'Health Informatics & EHR', '51f30b36-dc41-435e-9e78-1c4217dba7e3', 'technical',
+  'EHR workflows, HL7/FHIR interoperability, ICD-10 coding, and clinical data quality.', '[{"id":"d576dfa0-ae7d-436f-964a-a404531b4d25","slug":"hi-ehr","name":"EHR Systems & Interoperability","description":"Clinical data standards, patient safety, and reporting","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 57
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'ca2ea6b7-907e-4cd6-9bdd-e7a313bc5a61', 'cad-design', 'CAD & Engineering Design', '4c9be9b7-c87f-4963-b4b7-55540cb3786e', 'technical',
+  '2D/3D parametric modeling, GD&T tolerances, assemblies, and engineering drawings.', '[{"id":"6f55218c-5ff5-40ad-8c9d-6db353be6c4b","slug":"cad-modeling","name":"Parametric Modeling & GD&T","description":"Constraints, tolerances, and manufacturability","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 58
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'b3207a1a-af7b-4d23-a3c7-7e630487dc79', 'quality-assurance-six-sigma', 'Quality Assurance & Six Sigma', '4c9be9b7-c87f-4963-b4b7-55540cb3786e', 'technical',
+  'DMAIC methodology, statistical process control, root-cause FMEA, and defect reduction.', '[{"id":"61ec9072-294a-469d-a353-512a9d03697c","slug":"qa-dmaic","name":"DMAIC & Statistical Process Control","description":"Control charts, capability indices, and FMEA","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 59
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '2f65b4c0-fcd2-473d-80d5-fe192cf41588', 'instructional-design', 'Instructional Design & Curriculum', '2cf845d3-594b-4ca4-99e0-2ccebcc8c382', 'technical',
+  'ADDIE/Backward Design, learning objectives, rubric design, and LMS course authoring.', '[{"id":"e6f8b3c3-2708-4b4d-b70b-703757e7fbe5","slug":"id-design","name":"Curriculum & Assessment Design","description":"Bloom taxonomy, formative/summative rubrics, and accessibility","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 60
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '9c4972e3-e618-4356-9e67-e37fd96e9cc8', 'b2b-sales', 'B2B Sales & Pipeline Management', '4d00f4e4-d57b-4f35-b7b1-abe651ca5208', 'technical',
+  'Discovery calls, MEDDIC/SPIN qualification, objection handling, and deal closing.', '[{"id":"4d950940-5ca4-4419-9b79-dda8599f2998","slug":"sales-discovery","name":"Discovery, Qualification & Closing","description":"Value selling, multi-threading, and forecast accuracy","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 61
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'a321ed3e-e43e-487b-b750-499964dfc1a6', 'crm-salesforce', 'CRM & Sales Operations', '4d00f4e4-d57b-4f35-b7b1-abe651ca5208', 'technical',
+  'CRM hygiene, funnel stage reporting, lead routing, and revenue dashboards.', '[{"id":"abfdc186-6a61-482a-aaad-e17720388fba","slug":"crm-ops","name":"Pipeline Hygiene & Revenue Reporting","description":"Conversion rates, SLA tracking, and territory planning","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 62
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '2b1d3b8b-2f75-423a-9baf-88798362c570', 'critical-thinking', 'Critical Thinking', '1447cb05-05cf-420a-99a0-0e1919ce58b0', 'non_technical',
+  'Evaluating evidence objectively, spotting logical fallacies, and questioning assumptions.', '[{"id":"56076823-8d5c-4335-ac38-de42da58efa6","slug":"ct-evidence","name":"Evidence Evaluation & Bias Detection","description":"Separating correlation from causation and spotting selection bias","displayOrder":1},{"id":"90b615c1-2416-4dda-9434-625a4ea7233d","slug":"ct-reasoning","name":"Structured Reasoning & Synthesis","description":"Testing hypotheses and challenging hidden assumptions","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 63
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'a64ab6b2-1d7c-42bc-8c02-9760c3197154', 'analytical-thinking', 'Analytical Thinking', '1447cb05-05cf-420a-99a0-0e1919ce58b0', 'non_technical',
+  'Breaking down ambiguous business problems into measurable drivers, metrics, and hypotheses.', '[{"id":"b2098c38-264e-4938-9ffa-6fe6d1df6494","slug":"at-drivers","name":"Metric Trees & Driver Analysis","description":"Decomposing KPI changes into actionable components","displayOrder":1},{"id":"f3faf523-cd9f-4e40-8d99-2a8fbe381f08","slug":"at-patterns","name":"Pattern Recognition & Validation","description":"Sanity checks, base rates, and sensitivity reasoning","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 64
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  'd1d7d628-562e-4c45-ac82-6e67c9cdaf1c', 'presentation-skills', 'Presentation Skills', '1447cb05-05cf-420a-99a0-0e1919ce58b0', 'non_technical',
+  'Structuring executive narratives, visual slide clarity, and tailoring insights to audiences.', '[{"id":"a165f58a-7044-430d-aa7a-523d767117f9","slug":"pres-narrative","name":"Narrative Structure & Pyramid Principle","description":"Leading with key takeaways and supporting evidence","displayOrder":1},{"id":"3cf56723-1876-4360-9260-91549a09a226","slug":"pres-delivery","name":"Audience Adaptation & Q&A Handling","description":"Translating technical detail for executives and handling pushback","displayOrder":2}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 720, 6,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 65
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '6dab0f50-1c3f-496a-8a02-2fdaacb91179', 'stakeholder-management', 'Stakeholder Management', '1447cb05-05cf-420a-99a0-0e1919ce58b0', 'non_technical',
+  'Aligning competing priorities, managing expectations, and building cross-functional trust.', '[{"id":"adfba1d7-a476-4ba7-8451-41f960824aff","slug":"sm-alignment","name":"Alignment & Expectation Setting","description":"RACI clarity, trade-off communication, and escalation","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 66
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '66290a8d-4c3d-4f6f-8498-6993d0829076', 'time-management', 'Time Management & Prioritization', '1447cb05-05cf-420a-99a0-0e1919ce58b0', 'non_technical',
+  'Prioritizing high-impact work, managing deadlines, and avoiding context-switching overhead.', '[{"id":"99a7869e-05f5-494b-9723-fb84fdc26a21","slug":"tm-prioritization","name":"Impact vs Urgency & Focus","description":"Eisenhower matrix, timeboxing, and scope negotiation","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 67
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '9f123267-d648-4233-8494-4197da16767b', 'negotiation', 'Negotiation & Persuasion', '1447cb05-05cf-420a-99a0-0e1919ce58b0', 'non_technical',
+  'Principled negotiation, BATNA preparation, win-win framing, and handling objections.', '[{"id":"313a6834-d964-4e67-8adb-a651c90aae3a","slug":"neg-principled","name":"Win-Win Framing & Objection Handling","description":"Interests vs positions and value-based agreements","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 68
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '106e7c93-c9a8-4d40-b4f1-0072ab897393', 'attention-to-detail', 'Attention to Detail', '1447cb05-05cf-420a-99a0-0e1919ce58b0', 'non_technical',
+  'Accuracy verification, edge-case auditing, and systematic quality checklists.', '[{"id":"d52f8a39-7c66-4021-bcf8-6cda6195f035","slug":"atd-verification","name":"Verification & Error Prevention","description":"Cross-checking numbers, compliance rules, and edge cases","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 69
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
+INSERT INTO public.skill_catalog (
+  id, slug, name, category_id, skill_kind, description, topics,
+  supported_question_types, supported_difficulties, default_time_limit_seconds,
+  default_question_count, passing_score_percent, proficiency_thresholds,
+  retake_cooldown_minutes, assessment_version, is_active, display_order
+) VALUES (
+  '08b96d60-f42c-416f-87d9-faabf0a5f0e9', 'empathy-active-listening', 'Empathy & Active Listening', '1447cb05-05cf-420a-99a0-0e1919ce58b0', 'non_technical',
+  'Understanding user, patient, or employee needs through structured listening and reflection.', '[{"id":"9add01cf-b2dd-468c-8048-6040dbd6f4f0","slug":"eal-listening","name":"Reflective Listening & Needs Discovery","description":"Validating perspectives and uncovering root concerns","displayOrder":1}]'::jsonb, '["mcq","multi_select","conceptual","scenario"]'::jsonb,
+  '["beginner","intermediate","advanced"]'::jsonb, 900, 8,
+  50, '{"foundation":0,"developing":40,"proficient":65,"advanced":85}'::jsonb, 0,
+  1, true, 70
+)
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  category_id = EXCLUDED.category_id,
+  skill_kind = EXCLUDED.skill_kind,
+  description = EXCLUDED.description,
+  topics = EXCLUDED.topics,
+  supported_question_types = EXCLUDED.supported_question_types,
+  supported_difficulties = EXCLUDED.supported_difficulties,
+  default_time_limit_seconds = EXCLUDED.default_time_limit_seconds,
+  default_question_count = EXCLUDED.default_question_count,
+  passing_score_percent = EXCLUDED.passing_score_percent,
+  proficiency_thresholds = EXCLUDED.proficiency_thresholds,
+  retake_cooldown_minutes = EXCLUDED.retake_cooldown_minutes,
+  is_active = EXCLUDED.is_active,
+  display_order = EXCLUDED.display_order,
+  updated_at = NOW();
 
 -- 3) Skill Topics
 INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
@@ -1059,6 +2586,694 @@ ON CONFLICT (skill_id, slug) DO UPDATE SET
   updated_at = NOW();
 INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
 VALUES ('fb684592-3511-4795-8576-7914476f5c09', 'e59d7a95-5c9b-4513-9b9a-c6e4c979d200', 'lead-agile-decisions', 'Agile Alignment & Post-Incident Culture', 'Retrospectives, dependency management, and blameless learning', 3, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('53e1e5b7-e2e4-4f27-a744-5e68b8d3fb36', 'b4fb5d74-0e53-431c-90d0-51cb2c236497', 'excel-formulas-lookup', 'Formulas & Lookup Functions', 'XLOOKUP, INDEX/MATCH, SUMIFS, and nested logic', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('b1c34e15-766c-4c37-aba1-33e3df1d2896', 'b4fb5d74-0e53-431c-90d0-51cb2c236497', 'excel-pivots-powerquery', 'Pivot Tables & Power Query', 'Data aggregation, grouping, and repeatable transforms', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('87e131a4-5fda-4791-b681-116d32c032d9', 'b4fb5d74-0e53-431c-90d0-51cb2c236497', 'excel-modeling-audit', 'Data Validation & Modeling', 'Error handling, dynamic ranges, and auditability', 3, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('7dfd9f70-699a-46e2-b966-216ad266af0d', '2e661dca-40e9-46d1-b432-5e7127b37a8a', 'stats-descriptive', 'Central Tendency & Dispersion', 'Mean, median, variance, standard deviation, and outliers', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('f1243ac9-5f53-4a65-89b7-59580167aaed', '2e661dca-40e9-46d1-b432-5e7127b37a8a', 'stats-inference', 'Hypothesis Testing & p-values', 't-tests, chi-square, confidence intervals, and Type I/II errors', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('5511b219-8990-49eb-a627-14518d2cf884', '2e661dca-40e9-46d1-b432-5e7127b37a8a', 'stats-correlation', 'Correlation & Regression', 'Pearson/Spearman correlation, linear regression, and confounding', 3, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('309e5ef4-2b03-4a9a-b37b-c3501278b260', '0f93754a-d83e-4b90-8cf5-edab0b6524bb', 'pbi-modeling-dax', 'Data Modeling & DAX', 'Star schema, CALCULATE, filter context, and measures vs columns', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('8a3ad329-42d0-4763-a98e-7d0f0f659517', '0f93754a-d83e-4b90-8cf5-edab0b6524bb', 'pbi-powerquery', 'Power Query & ETL', 'Query folding, merging, appending, and data types', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('684bbc76-2e55-4d17-a294-8efb236233b5', '0f93754a-d83e-4b90-8cf5-edab0b6524bb', 'pbi-visuals-rls', 'Dashboards & Row-Level Security', 'Drill-through, KPI cards, and RLS governance', 3, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('3b79afeb-13ef-4eb5-9d4c-07a8927a215a', 'd84312f3-82a7-4b17-b091-df1bcee97a49', 'tab-dimensions-measures', 'Dimensions, Measures & Shelves', 'Discrete vs continuous, aggregations, and marks', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('1ad9e73c-7561-498c-9c7e-47cc015fce62', 'd84312f3-82a7-4b17-b091-df1bcee97a49', 'tab-lod-calcs', 'LOD & Table Calculations', 'FIXED/INCLUDE/EXCLUDE and running totals', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('c1061be0-6e3e-4664-b741-e2b8fb396ab1', 'd84312f3-82a7-4b17-b091-df1bcee97a49', 'tab-dashboards', 'Interactive Dashboards & Filters', 'Filter actions, parameters, and performance optimization', 3, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('0752590b-a0f8-41e3-ac68-8ce213b3a0b6', '012c83f7-dc2b-4088-85b0-c83e10707cee', 'dc-missing-duplicates', 'Missing Data & Deduplication', 'Imputation strategies, null semantics, and composite key dedup', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('63853f21-2e86-4406-9be6-4b821da57468', '012c83f7-dc2b-4088-85b0-c83e10707cee', 'dc-standardization', 'Type Normalization & Parsing', 'Date/timezone parsing, encoding, and string normalization', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('30c83548-e638-4750-8c2a-4251a16a0122', '012c83f7-dc2b-4088-85b0-c83e10707cee', 'dc-quality-checks', 'Outliers & Data Quality Rules', 'Anomaly detection, referential integrity, and assertions', 3, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('0f225b66-d992-4caf-acbe-72a44b6aa6c5', '5f259890-d93b-4d2f-9e3e-8510e1fdf215', 'dv-chart-selection', 'Chart Selection & Encoding', 'Choosing bar, line, scatter, heatmap, or distribution plots', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('675c0164-24ca-4da6-9760-a59c55c040da', '5f259890-d93b-4d2f-9e3e-8510e1fdf215', 'dv-integrity', 'Visual Integrity & Accessibility', 'Zero baselines, avoiding chartjunk, and colorblind-safe palettes', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('74f9680d-bccc-4b07-b234-c2fd45e4020c', '5f259890-d93b-4d2f-9e3e-8510e1fdf215', 'dv-storytelling', 'Executive Storytelling', 'Annotations, hierarchy, and action-oriented KPI design', 3, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('530da375-1a41-4f49-a79c-ae1fbdff8518', '5e7cac0f-989a-4458-869f-8574f0d0c8d3', 'r-tidyverse', 'Data Wrangling with Tidyverse', 'dplyr pipelines, tidyr, and data frames', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('7647a0b4-6109-44ec-a937-541c9149bf4d', '5e7cac0f-989a-4458-869f-8574f0d0c8d3', 'r-stats-viz', 'Statistical Modeling & ggplot2', 'Linear models, hypothesis tests, and grammar of graphics', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('2daa619b-2e67-47eb-b117-98518d765555', '897ee6ad-ffbb-4303-b3cb-777c8be138ab', 'spark-core', 'DataFrames, Transformations & Actions', 'Lazy evaluation, DAGs, and catalyst optimizer', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('65bf4eae-60f9-4094-97a8-7cd0715a4649', '897ee6ad-ffbb-4303-b3cb-777c8be138ab', 'spark-perf', 'Partitioning & Shuffle Tuning', 'Broadcast joins, skew mitigation, and caching', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('a3885e3d-926c-4c20-88e2-4f86be7388fa', 'bbf7ac89-7948-4ce9-b986-cf9fd1fd9d5b', 'dl-architectures', 'Neural Architectures', 'MLPs, CNNs, RNNs, and Transformer attention', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('522e2fff-46a6-4440-8249-d7fcf8773294', 'bbf7ac89-7948-4ce9-b986-cf9fd1fd9d5b', 'dl-training', 'Optimization & Regularization', 'Adam, batch/layer norm, dropout, and vanishing gradients', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('e00390db-5b64-41d3-8ee9-d04fbc4c0da2', 'e571e5ad-3d86-4aa0-8641-f93b328eee6f', 'nlp-embeddings', 'Text Processing & Embeddings', 'Tokenizers, semantic search, and vector indexing', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('9b2c80ea-f0bb-4861-84a9-71ec73c09e78', 'e571e5ad-3d86-4aa0-8641-f93b328eee6f', 'nlp-rag-eval', 'RAG & LLM Evaluation', 'Grounding, chunking strategies, and hallucination metrics', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('69b3b4e0-d84e-4b84-8d65-688e77d0de6c', '52d57497-a4c8-4f49-be1b-ba5878f5fb6e', 'mlops-pipelines', 'Training & Deployment Pipelines', 'Reproducibility, experiment tracking, and model serving', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('b219e65a-3c23-4736-b2a6-2f94b1b858a6', '52d57497-a4c8-4f49-be1b-ba5878f5fb6e', 'mlops-monitoring', 'Drift & Reliability', 'Data drift, concept drift, and shadow deployments', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('7b19205f-2476-4a35-ade4-09ef4f76f92b', '68cf12cd-56ea-489e-9176-7423c54afb2a', 'k8s-workloads', 'Pods, Deployments & Services', 'ReplicaSets, rolling updates, readiness/liveness probes', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('95d138d7-843b-47f2-8164-0a9244234863', '68cf12cd-56ea-489e-9176-7423c54afb2a', 'k8s-security', 'Config, Secrets & RBAC', 'Namespaces, network policies, and resource limits', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('5fbf2b1c-bc72-470c-969b-8bc55792aff0', '75e7ed9e-3df6-4d01-b85b-0e617ee2e205', 'tf-state', 'State, Modules & Workspaces', 'Remote state locking, reusable modules, and plan/apply', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('ec73bf2c-2715-4cb3-a390-b72006ab320c', '0b6f0307-689d-4c84-9c09-f85dcf58ea2b', 'net-osi-subnetting', 'OSI Model & Subnetting', 'CIDR, IP addressing, ARP, and packet encapsulation', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('16231149-b31e-49e2-86eb-a6d5535ba985', '0b6f0307-689d-4c84-9c09-f85dcf58ea2b', 'net-tcp-dns', 'TCP/UDP, DNS & DHCP', 'Three-way handshake, ports, DNS resolution, and leases', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('1090afd3-4903-4dd7-99aa-e5ddc9078ef9', '675e23c1-ee91-4004-9386-6009dee6cd9f', 'rs-layer2', 'VLANs & Switching', '802.1Q trunking, MAC tables, and spanning tree', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('7037233e-7a5a-4270-a660-5bff286dd2dc', '675e23c1-ee91-4004-9386-6009dee6cd9f', 'rs-layer3', 'Static & Dynamic Routing', 'OSPF, BGP peering, and route tables', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('6fc727b2-3ddf-49d3-a55d-ffe4a6e4ef1f', '5de81ff3-4a90-4850-9f40-b11b890b64e7', 'nsec-firewalls-vpn', 'Firewalls, ACLs & VPNs', 'Ingress/egress rules, IPsec/WireGuard, and DMZ design', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('5c6a39ec-2a08-4c3e-abdc-33db04f84c06', '5de81ff3-4a90-4850-9f40-b11b890b64e7', 'nsec-monitoring', 'IDS/IPS & Traffic Analysis', 'Packet capture, anomaly detection, and micro-segmentation', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('6860e941-316b-4cc3-ba99-4b3b538cf5f6', '79e03571-63e5-4d86-b566-b05b4aaeb1bd', 'pentest-recon', 'Enumeration & Vulnerability Scanning', 'Attack surface mapping and CVSS prioritization', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('7a917a4e-9a5a-49b9-ae4c-d72afa3437b1', '79e03571-63e5-4d86-b566-b05b4aaeb1bd', 'pentest-reporting', 'Exploitation & Remediation', 'Proof-of-concept validation and risk communication', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('0778a31c-c5d2-4138-9f79-37b0d21776b2', 'ad88f975-917d-4557-9d6a-8fdba1287a43', 'soc-triage', 'Alert Triage & Log Analysis', 'False positive filtering, correlation rules, and IOCs', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('c6eab70c-8696-48fa-929b-7a824f6a5560', 'ad88f975-917d-4557-9d6a-8fdba1287a43', 'soc-ir', 'Incident Response & Containment', 'Playbooks, forensics preservation, and post-incident review', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('aaeedb99-4e40-4d00-a422-ffff2def5e36', 'fdf8fe4c-a8dd-4d1c-83b5-f14aa57580da', 'figma-components', 'Components, Variants & Auto-Layout', 'Responsive constraints, nested components, and tokens', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('039ba3f8-cdc0-4402-b1b4-5ab4ad2b55b0', 'fdf8fe4c-a8dd-4d1c-83b5-f14aa57580da', 'figma-handoff', 'Prototyping & Developer Handoff', 'Interactive flows, specs, and design system hygiene', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('42ec7a79-5d0f-4b41-ab9a-758512da1c36', 'f28c8922-b0ae-4755-ac65-e372cce3426e', 'uxr-methods', 'Qualitative & Quantitative Methods', 'Moderated tests, surveys, and bias-free questioning', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('73d118ac-f08b-41f1-8ec2-f87b0d37ea89', 'f28c8922-b0ae-4755-ac65-e372cce3426e', 'uxr-synthesis', 'Synthesis & Actionable Insights', 'Affinity mapping, severity ratings, and journey maps', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('74c1429f-b04a-49f3-97d6-8e2a25ed9f26', 'c5a47275-97da-4562-8e79-e766ece94bc3', 'wp-ia', 'Information Architecture & Flows', 'Task flows, navigation hierarchy, and edge-case states', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('a64d4d61-6837-4919-8e00-a90adacb8b2f', 'c5a47275-97da-4562-8e79-e766ece94bc3', 'wp-validation', 'Interactive Prototyping', 'Micro-interactions and early concept validation', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('68ebe9a2-7106-4609-aec3-6fafc959f8e6', 'dd7d10d8-6fd4-4f1f-878f-b7523e9df1b3', 'seo-technical', 'Technical SEO & Crawling', 'Sitemaps, canonicals, robots.txt, and structured data', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('564c6756-ceb1-4cab-8743-fef6dffebc60', 'dd7d10d8-6fd4-4f1f-878f-b7523e9df1b3', 'seo-onpage', 'Keyword Intent & On-Page', 'Search intent, internal linking, and content hierarchy', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('22694440-1a36-4f33-97e4-09f59b4fba05', 'd9a61908-ab41-43af-96c0-ad97ecece61c', 'ga-events', 'Events, Conversions & UTMs', 'GA4 event model, funnel drop-off, and campaign tagging', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('b21814b5-2572-4c3e-8768-f2a2bedfe458', 'd9a61908-ab41-43af-96c0-ad97ecece61c', 'ga-attribution', 'Attribution & Cohort Analysis', 'ROAS, CAC, LTV, and multi-touch attribution', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('c9abcd5c-5913-44ab-a92a-dacd3d2804d4', '7daaf618-0252-4904-b9b9-50a2263a6324', 'smm-strategy', 'Platform Strategy & Content', 'Format fit, community building, and publishing cadence', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('d1b2a25b-32b0-4fea-83b7-1c997839b480', '7daaf618-0252-4904-b9b9-50a2263a6324', 'smm-metrics', 'Paid Social & Performance', 'CTR, CPM, CPA, and creative A/B testing', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('7bae4518-812f-4ae3-b554-d3eba89c9ccf', 'aba6fa21-9587-4795-a6b1-039ae5d6e75c', 'cm-funnel', 'Funnel & Editorial Strategy', 'TOFU/MOFU/BOFU mapping and audience pain points', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('57f0ad24-2fa1-404f-8331-13976a5bba64', 'aba6fa21-9587-4795-a6b1-039ae5d6e75c', 'cm-distribution', 'Distribution & Conversion', 'Repurposing, CTAs, and measuring content-assisted pipeline', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('8b5deab3-c318-4de0-b1c5-e25070efa272', 'e42d6f75-0694-48b5-8945-693a9ff281a6', 'sem-campaigns', 'Campaign Structure & Bidding', 'Match types, negative keywords, and ROAS bidding', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('db0f38a5-deec-48d0-92a0-a37683bef628', '8a515463-8ecd-4235-a2a8-c6488d953230', 'em-lifecycle', 'Segmentation & Deliverability', 'SPF/DKIM/DMARC, list hygiene, and A/B testing', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('e02be9f7-f9cc-4088-bfb6-bc92fa1f9051', '98a2abc3-70cf-4ba7-9543-049afbfaa5a6', 'fm-statements', 'Three-Statement & DCF Modeling', 'Income statement, balance sheet, cash flow linkage', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('ce934f77-acf1-4c3f-b7d9-ef03164ad1bc', '8e523269-342d-49ed-844b-1475a53be8b0', 'acc-gaap', 'Accruals, Reconciliation & Reporting', 'Debits/credits, journal entries, and close checklists', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('dfa90878-0dd3-4b43-b324-fd96214ca22e', 'dd1a7162-3bd5-4895-9521-b77a93b2f4fa', 'bf-variance', 'Variance Analysis & Rolling Forecasts', 'Budget vs actuals, driver-based planning', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('ed60fabc-04f4-40c4-aba6-b56ffb4f0525', 'd5d0e822-b2ff-403f-8f1f-db53877ac48c', 'ta-sourcing', 'Sourcing & Structured Interviews', 'Rubrics, bias reduction, and pipeline conversion', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('28d981e6-c30c-4118-9822-21b927c67d33', '864d0af8-3efd-4ab8-8820-8185f6e7bcd8', 'hra-metrics', 'People Metrics & Retention', 'Turnover, time-to-fill, eNPS, and headcount planning', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('a55c4668-0113-434c-9e1d-3ebe162cd09f', '9e686ff1-2fba-4451-9493-bcd6fa552170', 'er-policy', 'Policy & Workplace Compliance', 'Investigations, documentation, and fair process', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('ac793acf-b41c-4227-9bf7-49f57f869c7b', 'e19c3a86-0d53-410d-b1ce-e15e6487f4cf', 'pm-planning-risk', 'Scope, Schedule & Risk Management', 'Critical path, risk registers, and change control', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('d926278d-b5c7-455a-ba18-a183d66e42eb', 'e19c3a86-0d53-410d-b1ce-e15e6487f4cf', 'pm-execution', 'Stakeholder Alignment & Delivery', 'RACI matrices, status reporting, and dependency tracking', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('40df09e4-f013-4c61-8f6e-325fc3dc5619', 'f458969a-200c-492a-8667-928dd21c9d77', 'ag-scrum-events', 'Scrum Events & Artifacts', 'Sprint goals, Definition of Done, and backlog prioritization', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('a2aa9377-0963-4978-9226-6f9a68bde8b6', 'f458969a-200c-492a-8667-928dd21c9d77', 'ag-kanban', 'Flow Metrics & Continuous Improvement', 'WIP limits, cycle time, and actionable retrospectives', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('aa42b6ba-58be-4f54-ac60-bee6c43b7500', 'e7e29772-a726-471d-93db-b12a78575b76', 'ba-requirements', 'Requirements & Process Modeling', 'User stories, BRDs, and current-to-future state mapping', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('9b5b6817-423c-4701-8ba4-ae5dab9ef574', 'a503b752-bb82-40fc-8ceb-e9ca49cd70aa', 'hc-hipaa', 'HIPAA Privacy & Security Rules', 'Minimum necessary standard, breach notification, and access logs', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('d576dfa0-ae7d-436f-964a-a404531b4d25', '02a3209c-3ed6-49b1-877c-d1992f8417be', 'hi-ehr', 'EHR Systems & Interoperability', 'Clinical data standards, patient safety, and reporting', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('6f55218c-5ff5-40ad-8c9d-6db353be6c4b', 'ca2ea6b7-907e-4cd6-9bdd-e7a313bc5a61', 'cad-modeling', 'Parametric Modeling & GD&T', 'Constraints, tolerances, and manufacturability', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('61ec9072-294a-469d-a353-512a9d03697c', 'b3207a1a-af7b-4d23-a3c7-7e630487dc79', 'qa-dmaic', 'DMAIC & Statistical Process Control', 'Control charts, capability indices, and FMEA', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('e6f8b3c3-2708-4b4d-b70b-703757e7fbe5', '2f65b4c0-fcd2-473d-80d5-fe192cf41588', 'id-design', 'Curriculum & Assessment Design', 'Bloom taxonomy, formative/summative rubrics, and accessibility', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('4d950940-5ca4-4419-9b79-dda8599f2998', '9c4972e3-e618-4356-9e67-e37fd96e9cc8', 'sales-discovery', 'Discovery, Qualification & Closing', 'Value selling, multi-threading, and forecast accuracy', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('abfdc186-6a61-482a-aaad-e17720388fba', 'a321ed3e-e43e-487b-b750-499964dfc1a6', 'crm-ops', 'Pipeline Hygiene & Revenue Reporting', 'Conversion rates, SLA tracking, and territory planning', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('56076823-8d5c-4335-ac38-de42da58efa6', '2b1d3b8b-2f75-423a-9baf-88798362c570', 'ct-evidence', 'Evidence Evaluation & Bias Detection', 'Separating correlation from causation and spotting selection bias', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('90b615c1-2416-4dda-9434-625a4ea7233d', '2b1d3b8b-2f75-423a-9baf-88798362c570', 'ct-reasoning', 'Structured Reasoning & Synthesis', 'Testing hypotheses and challenging hidden assumptions', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('b2098c38-264e-4938-9ffa-6fe6d1df6494', 'a64ab6b2-1d7c-42bc-8c02-9760c3197154', 'at-drivers', 'Metric Trees & Driver Analysis', 'Decomposing KPI changes into actionable components', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('f3faf523-cd9f-4e40-8d99-2a8fbe381f08', 'a64ab6b2-1d7c-42bc-8c02-9760c3197154', 'at-patterns', 'Pattern Recognition & Validation', 'Sanity checks, base rates, and sensitivity reasoning', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('a165f58a-7044-430d-aa7a-523d767117f9', 'd1d7d628-562e-4c45-ac82-6e67c9cdaf1c', 'pres-narrative', 'Narrative Structure & Pyramid Principle', 'Leading with key takeaways and supporting evidence', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('3cf56723-1876-4360-9260-91549a09a226', 'd1d7d628-562e-4c45-ac82-6e67c9cdaf1c', 'pres-delivery', 'Audience Adaptation & Q&A Handling', 'Translating technical detail for executives and handling pushback', 2, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('adfba1d7-a476-4ba7-8451-41f960824aff', '6dab0f50-1c3f-496a-8a02-2fdaacb91179', 'sm-alignment', 'Alignment & Expectation Setting', 'RACI clarity, trade-off communication, and escalation', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('99a7869e-05f5-494b-9723-fb84fdc26a21', '66290a8d-4c3d-4f6f-8498-6993d0829076', 'tm-prioritization', 'Impact vs Urgency & Focus', 'Eisenhower matrix, timeboxing, and scope negotiation', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('313a6834-d964-4e67-8adb-a651c90aae3a', '9f123267-d648-4233-8494-4197da16767b', 'neg-principled', 'Win-Win Framing & Objection Handling', 'Interests vs positions and value-based agreements', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('d52f8a39-7c66-4021-bcf8-6cda6195f035', '106e7c93-c9a8-4d40-b4f1-0072ab897393', 'atd-verification', 'Verification & Error Prevention', 'Cross-checking numbers, compliance rules, and edge cases', 1, true)
+ON CONFLICT (skill_id, slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  description = EXCLUDED.description,
+  display_order = EXCLUDED.display_order,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.skill_topics (id, skill_id, slug, name, description, display_order, is_active)
+VALUES ('9add01cf-b2dd-468c-8048-6040dbd6f4f0', '08b96d60-f42c-416f-87d9-faabf0a5f0e9', 'eal-listening', 'Reflective Listening & Needs Discovery', 'Validating perspectives and uncovering root concerns', 1, true)
 ON CONFLICT (skill_id, slug) DO UPDATE SET
   name = EXCLUDED.name,
   description = EXCLUDED.description,
@@ -7597,6 +9812,1042 @@ INSERT INTO public.assessment_questions (
   'advanced', 'multi_select', 'Which leadership signals differentiate senior/principal-level impact during high-pressure projects?', '',
   '', '[{"id":"a","text":"Proactively identifying cross-team integration risks and hidden assumptions early"},{"id":"b","text":"Keeping calm during production incidents, delegating clear roles (incident commander, comms lead, investigator), and driving clear updates"},{"id":"c","text":"Writing maintainable, well-tested code and elevating team engineering standards through clear docs and reviews"},{"id":"d","text":"Hoarding critical system knowledge so nobody else can operate the service"}]'::jsonb, '{"correctOptionIds":["a","b","c"]}'::jsonb, '{"responseFormat":"multi_choice","minSelect":1}'::jsonb,
   'Force multiplication—eliminating single points of failure, managing incidents calmly, and raising team capability—defines senior leadership.', 1.25, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'ac165550-2f1c-4c09-92b3-8de3b2e0f0de', 'b4fb5d74-0e53-431c-90d0-51cb2c236497', '53e1e5b7-e2e4-4f27-a744-5e68b8d3fb36', 'excel-formulas-lookup',
+  'beginner', 'mcq', 'Which Excel function replaces VLOOKUP with built-in left-lookup support and a default exact match?', '',
+  '', '[{"id":"a","text":"HLOOKUP"},{"id":"b","text":"XLOOKUP"},{"id":"c","text":"COUNTIF"},{"id":"d","text":"CONCAT"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'XLOOKUP supports searching left or right and defaults to an exact match without requiring column index numbers.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '6f454124-4b8a-4bfb-9c57-5f158a9fbc44', 'b4fb5d74-0e53-431c-90d0-51cb2c236497', 'b1c34e15-766c-4c37-aba1-33e3df1d2896', 'excel-pivots-powerquery',
+  'intermediate', 'mcq', 'When cleaning recurring monthly CSV exports in Excel, why is Power Query preferred over manual copy-paste?', '',
+  '', '[{"id":"a","text":"Power Query records repeatable transformation steps that refresh automatically on new data"},{"id":"b","text":"Power Query converts all numbers into text strings"},{"id":"c","text":"Power Query disables formula recalculation"},{"id":"d","text":"Power Query removes the need for column headers"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Power Query builds a repeatable ETL pipeline so monthly refreshes apply the exact same cleaning steps reliably.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '0331029d-3161-415b-956d-3e325663b62a', 'b4fb5d74-0e53-431c-90d0-51cb2c236497', '87e131a4-5fda-4791-b681-116d32c032d9', 'excel-modeling-audit',
+  'advanced', 'mcq', 'Which practice best prevents silent broken references in a multi-sheet financial or operational Excel model?', '',
+  '', '[{"id":"a","text":"Hardcoding assumptions inside nested IF formulas"},{"id":"b","text":"Using structured Excel Tables, named ranges, and explicit IFERROR handling only where appropriate"},{"id":"c","text":"Hiding error cells with white font color"},{"id":"d","text":"Using volatile OFFSET/INDIRECT everywhere"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Structured Tables and named ranges self-adjust as rows grow, while selective error handling preserves auditability.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '376aed92-d850-470e-9765-2626c547fcb1', '2e661dca-40e9-46d1-b432-5e7127b37a8a', '7dfd9f70-699a-46e2-b966-216ad266af0d', 'stats-descriptive',
+  'beginner', 'mcq', 'In a right-skewed salary dataset with a few extreme executive outliers, which measure of center is most representative of a typical employee?', '',
+  '', '[{"id":"a","text":"Arithmetic mean"},{"id":"b","text":"Median"},{"id":"c","text":"Range"},{"id":"d","text":"Maximum"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'The median is robust to extreme outliers and skew, unlike the arithmetic mean.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '252aeb98-6f02-4b7d-87b0-53b80d49d66a', '2e661dca-40e9-46d1-b432-5e7127b37a8a', 'f1243ac9-5f53-4a65-89b7-59580167aaed', 'stats-inference',
+  'intermediate', 'mcq', 'In an A/B test with alpha = 0.05, what does a p-value of 0.02 indicate?', '',
+  '', '[{"id":"a","text":"There is a 2% probability the null hypothesis is true"},{"id":"b","text":"Assuming the null hypothesis is true, observing a result at least this extreme has a 2% probability"},{"id":"c","text":"The treatment effect size is 2%"},{"id":"d","text":"98% of users preferred variant B"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'A p-value is P(data >= observed | H0 true), not the probability that H0 itself is true.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'a7bb36f2-d71c-47e8-b714-aae9d13f25f2', '2e661dca-40e9-46d1-b432-5e7127b37a8a', '5511b219-8990-49eb-a627-14518d2cf884', 'stats-correlation',
+  'advanced', 'scenario', 'Ice cream sales and drowning incidents show a strong positive correlation (r = 0.85). What is the most accurate statistical conclusion?', '',
+  '', '[{"id":"a","text":"Ice cream consumption causes drowning"},{"id":"b","text":"A confounding variable such as warm summer weather likely drives both"},{"id":"c","text":"Correlation implies causation whenever r > 0.8"},{"id":"d","text":"The sample size must be zero"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Correlation does not imply causation; seasonal temperature is a classic confounding variable.', 1.25, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'bc89e7ae-0cb4-47b1-97a5-a818d14f3442', '0f93754a-d83e-4b90-8cf5-edab0b6524bb', '309e5ef4-2b03-4a9a-b37b-c3501278b260', 'pbi-modeling-dax',
+  'beginner', 'mcq', 'Which data model schema is recommended in Power BI for fast, unambiguous filtering and DAX performance?', '',
+  '', '[{"id":"a","text":"A single flat table with 200 columns"},{"id":"b","text":"A Star Schema with central fact tables and surrounding dimension tables"},{"id":"c","text":"Many-to-many bidirectional relationships everywhere"},{"id":"d","text":"Unrelated tables with no relationships"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Star schemas minimize ambiguity, reduce storage, and make DAX filter propagation predictable and fast.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'cae3554c-1048-4ea9-ad10-88f874e98500', '0f93754a-d83e-4b90-8cf5-edab0b6524bb', '8a3ad329-42d0-4763-a98e-7d0f0f659517', 'pbi-powerquery',
+  'intermediate', 'mcq', 'What is "query folding" in Power BI Power Query?', '',
+  '', '[{"id":"a","text":"Collapsing visual cards on a report page"},{"id":"b","text":"Translating Power Query steps into native source SQL/queries executed by the database"},{"id":"c","text":"Exporting a PBIX file to PDF"},{"id":"d","text":"Merging two DAX measures into one"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Query folding pushes filtering and aggregation down to the source database, dramatically speeding up refreshes.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '45e25e0c-f3f2-42c9-b9f9-cb7abc1248bd', '0f93754a-d83e-4b90-8cf5-edab0b6524bb', '684bbc76-2e55-4d17-a294-8efb236233b5', 'pbi-visuals-rls',
+  'advanced', 'mcq', 'How do you restrict regional managers in Power BI so they only see sales data for their assigned region?', '',
+  '', '[{"id":"a","text":"Hide the region slicer on the canvas"},{"id":"b","text":"Configure Row-Level Security (RLS) roles using DAX filters like [Region] = USERPRINCIPALNAME() mapping"},{"id":"c","text":"Create separate workspaces for every single chart"},{"id":"d","text":"Use a calculated column that blanks out names"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Row-Level Security enforces data access at the semantic model layer regardless of report visuals.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '66da473a-18c2-49f8-bf21-83915b15084a', 'd84312f3-82a7-4b17-b091-df1bcee97a49', '3b79afeb-13ef-4eb5-9d4c-07a8927a215a', 'tab-dimensions-measures',
+  'beginner', 'mcq', 'In Tableau, what is the primary visual difference between a Blue (discrete) pill and a Green (continuous) pill?', '',
+  '', '[{"id":"a","text":"Blue pills draw headers/categories; Green pills draw continuous axes"},{"id":"b","text":"Blue pills are always strings; Green pills are always dates"},{"id":"c","text":"Blue pills cannot be filtered"},{"id":"d","text":"Green pills only work in pie charts"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'In Tableau, discrete (blue) fields create distinct headers, while continuous (green) fields create unbroken axes.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '6e911103-fc1e-4cdf-abc1-03b5bacc1882', 'd84312f3-82a7-4b17-b091-df1bcee97a49', '1ad9e73c-7561-498c-9c7e-47cc015fce62', 'tab-lod-calcs',
+  'intermediate', 'mcq', 'Which Tableau Level of Detail (LOD) expression computes customer lifetime spend regardless of dimensions in the view?', '',
+  '', '[{"id":"a","text":"{ INCLUDE [Customer ID] : SUM([Sales]) }"},{"id":"b","text":"{ FIXED [Customer ID] : SUM([Sales]) }"},{"id":"c","text":"WINDOW_SUM(SUM([Sales]))"},{"id":"d","text":"RUNNING_SUM(SUM([Sales]))"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'FIXED LOD expressions aggregate at the specified dimension independent of the view granularity (before dimension filters).', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '6afc1ce1-d279-49ba-aa0f-a872be657adb', 'd84312f3-82a7-4b17-b091-df1bcee97a49', 'c1061be0-6e3e-4664-b741-e2b8fb396ab1', 'tab-dashboards',
+  'advanced', 'mcq', 'Why should you use Extract (.hyper) or Context Filters carefully on large Tableau workbooks?', '',
+  '', '[{"id":"a","text":"Context filters create a temporary subset early in the order of operations, speeding up dependent filters and FIXED LODs"},{"id":"b","text":"Extracts delete the underlying database"},{"id":"c","text":"Context filters run after table calculations"},{"id":"d","text":"Extracts prevent dashboard actions"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Context filters execute before FIXED LODs and standard dimension filters, reducing the working dataset when selective.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '3c4b28aa-ad4e-43bd-9c65-3918b78e9d73', '012c83f7-dc2b-4088-85b0-c83e10707cee', '0752590b-a0f8-41e3-ac68-8ce213b3a0b6', 'dc-missing-duplicates',
+  'beginner', 'mcq', 'Before dropping rows with missing values in a dataset, what should an analyst check first?', '',
+  '', '[{"id":"a","text":"Whether the missingness is random or systematically tied to a segment (e.g., non-response bias)"},{"id":"b","text":"Whether the file name has spaces"},{"id":"c","text":"Delete all columns with any null value"},{"id":"d","text":"Replace every null with 0 unconditionally"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Dropping non-random missing rows can introduce severe bias; understanding missingness guides imputation vs exclusion.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '2a63f2b9-0f05-4c61-8e13-7e46269d4b55', '012c83f7-dc2b-4088-85b0-c83e10707cee', '63853f21-2e86-4406-9be6-4b821da57468', 'dc-standardization',
+  'intermediate', 'mcq', 'A CRM export mixes "01/04/2025" (MM/DD/YYYY) and "2025-04-01" (ISO) dates. What is the safest standardization step?', '',
+  '', '[{"id":"a","text":"Sort them alphabetically as text"},{"id":"b","text":"Parse each format explicitly by source origin into a unified ISO-8601 date/timestamp column"},{"id":"c","text":"Strip all hyphens and slashes"},{"id":"d","text":"Convert dates to integers without timezone info"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Explicit format parsing avoids day/month transposition (e.g. Jan 4 vs Apr 1) before normalizing to ISO-8601.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '46c1c574-28be-4cc4-a9e0-b4814b695fcf', '012c83f7-dc2b-4088-85b0-c83e10707cee', '30c83548-e638-4750-8c2a-4251a16a0122', 'dc-quality-checks',
+  'advanced', 'multi_select', 'Select the valid automated data quality checks to run before publishing an analytics table.', '',
+  '', '[{"id":"a","text":"Primary key uniqueness (no unintended duplicate IDs)"},{"id":"b","text":"Non-null assertions on mandatory business keys"},{"id":"c","text":"Range/domain checks (e.g., negative prices or future birth dates)"},{"id":"d","text":"Silently truncating strings that exceed 5 characters"}]'::jsonb, '{"correctOptionIds":["a","b","c"]}'::jsonb, '{"responseFormat":"multi_choice","minSelect":1}'::jsonb,
+  'Uniqueness, completeness, and domain-range assertions catch pipeline regressions before stakeholders see bad numbers.', 1.25, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '4a51fd89-29f2-4d8e-b0e9-9e3d7533790e', '5f259890-d93b-4d2f-9e3e-8510e1fdf215', '0f225b66-d992-4caf-acbe-72a44b6aa6c5', 'dv-chart-selection',
+  'beginner', 'mcq', 'Which chart type is best suited for showing a continuous trend of monthly revenue over 24 months?', '',
+  '', '[{"id":"a","text":"Pie chart"},{"id":"b","text":"Line chart"},{"id":"c","text":"Scatter plot of category names"},{"id":"d","text":"Radar chart"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Line charts clearly encode temporal continuity and rate of change across ordered time intervals.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'c7dce48e-1b11-4cf9-b61d-397a28b404cd', '5f259890-d93b-4d2f-9e3e-8510e1fdf215', '675c0164-24ca-4da6-9760-a59c55c040da', 'dv-integrity',
+  'intermediate', 'mcq', 'Why should bar charts almost always start their value axis at zero?', '',
+  '', '[{"id":"a","text":"Bar length encodes magnitude; truncating the baseline exaggerates small relative differences"},{"id":"b","text":"Zero baselines make labels shorter"},{"id":"c","text":"Line charts require zero baselines too"},{"id":"d","text":"It prevents tooltips from appearing"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Because viewers judge bar charts by length, a non-zero baseline distorts proportional visual comparison.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'fc8e2c53-bc6e-4b21-9ac7-daade6f9fd40', '5f259890-d93b-4d2f-9e3e-8510e1fdf215', '74f9680d-bccc-4b07-b234-c2fd45e4020c', 'dv-storytelling',
+  'advanced', 'scenario', 'You are presenting a churn dashboard to executives. How should you structure the top of the dashboard?', '',
+  '', '[{"id":"a","text":"Place 18 raw data tables at the top"},{"id":"b","text":"Lead with headline KPIs (churn rate, delta vs target) and concise action-oriented annotations"},{"id":"c","text":"Use 12 rainbow colors to highlight every bar"},{"id":"d","text":"Remove all axis labels for minimalism"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Executive dashboards should surface key KPIs, comparisons, and annotated takeaways immediately.', 1.25, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'ee5a3bbf-e77c-4884-9e4f-cf398200421f', '2b1d3b8b-2f75-423a-9baf-88798362c570', '56076823-8d5c-4335-ac38-de42da58efa6', 'ct-evidence',
+  'beginner', 'mcq', 'A team surveys only customers who completed onboarding and concludes 98% of all signups find the product easy. Which bias is present?', '',
+  '', '[{"id":"a","text":"Survivorship / selection bias"},{"id":"b","text":"Confirmation bias only"},{"id":"c","text":"Anchoring effect"},{"id":"d","text":"Zero-sum fallacy"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Users who dropped off during onboarding were excluded, skewing the conclusion toward survivors.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'f3adbb11-7cef-41be-b796-56e8e2e14869', '2b1d3b8b-2f75-423a-9baf-88798362c570', '90b615c1-2416-4dda-9434-625a4ea7233d', 'ct-reasoning',
+  'intermediate', 'mcq', 'When evaluating a proposed business decision, what is the strongest way to test hidden assumptions?', '',
+  '', '[{"id":"a","text":"Ask only supporters of the proposal"},{"id":"b","text":"Run a pre-mortem or steelman the counter-argument to identify what would have to be true for the plan to fail"},{"id":"c","text":"Adopt the first metric that looks positive"},{"id":"d","text":"Avoid quantifying risks"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Pre-mortems and steelmanning surface fragile assumptions before resources are committed.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '0acafc0c-0d04-4d9d-be9b-39f62d49eba6', 'a64ab6b2-1d7c-42bc-8c02-9760c3197154', 'b2098c38-264e-4938-9ffa-6fe6d1df6494', 'at-drivers',
+  'beginner', 'mcq', 'Weekly e-commerce revenue dropped 15% despite steady website traffic. How should you decompose the problem first?', '',
+  '', '[{"id":"a","text":"Break Revenue into Traffic × Conversion Rate × Average Order Value and isolate which component fell"},{"id":"b","text":"Redesign the logo immediately"},{"id":"c","text":"Ignore traffic and change prices randomly"},{"id":"d","text":"Only look at annual revenue"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Using a multiplicative metric tree isolates whether the drop came from conversion or order value.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'dc12c238-b708-40c4-960e-5f2b856bd4c6', 'a64ab6b2-1d7c-42bc-8c02-9760c3197154', 'f3faf523-cd9f-4e40-8d99-2a8fbe381f08', 'at-patterns',
+  'intermediate', 'mcq', 'Before sharing a surprising metric jump (+300% signups overnight), what should you verify first?', '',
+  '', '[{"id":"a","text":"Data pipeline/tracking changes, bot traffic, or duplicate event logging"},{"id":"b","text":"Send a company-wide celebration email immediately"},{"id":"c","text":"Delete the previous week of data"},{"id":"d","text":"Change the chart y-axis to log scale"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Sudden extreme spikes are frequently caused by instrumentation bugs, duplicate events, or bot traffic.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'bdb0e35b-d4e6-4c3f-940d-5b00aaad584f', 'd1d7d628-562e-4c45-ac82-6e67c9cdaf1c', 'a165f58a-7044-430d-aa7a-523d767117f9', 'pres-narrative',
+  'beginner', 'mcq', 'What does the Pyramid Principle (BLUF) recommend when presenting analysis to leadership?', '',
+  '', '[{"id":"a","text":"Start with the key recommendation/conclusion first, then support it with structured evidence"},{"id":"b","text":"Spend the first 15 minutes explaining SQL table joins"},{"id":"c","text":"Hide the conclusion until the final slide"},{"id":"d","text":"Read every bullet word-for-word"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Leading with the bottom line lets decision-makers grasp the takeaway immediately and follow supporting evidence.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '3190472c-4a87-499d-a4b6-9b4906701fc1', 'd1d7d628-562e-4c45-ac82-6e67c9cdaf1c', '3cf56723-1876-4360-9260-91549a09a226', 'pres-delivery',
+  'intermediate', 'mcq', 'During Q&A, an executive challenges a data assumption you did not model. What is the best response?', '',
+  '', '[{"id":"a","text":"Guess a number confidently"},{"id":"b","text":"Acknowledge the question clearly, state what the current data covers, and commit to a specific follow-up timeline"},{"id":"c","text":"Change the subject to another slide"},{"id":"d","text":"Argue that the assumption does not matter"}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Honesty, clarity on scope, and a concrete follow-up build executive credibility.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '8e513fb9-d54c-4038-b9e7-72018a439ce1', 'fdf8fe4c-a8dd-4d1c-83b5-f14aa57580da', 'aaeedb99-4e40-4d00-a422-ffff2def5e36', 'figma-components',
+  'beginner', 'mcq', 'Why should UI designers use Auto Layout and Component Variants in Figma?', '',
+  '', '[{"id":"a","text":"They enable responsive resizing and consistent state management (hover, disabled, error) from a single source"},{"id":"b","text":"They automatically deploy React code to production"},{"id":"c","text":"They disable color styles"},{"id":"d","text":"They prevent developer inspection"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Auto Layout + Variants keep design systems scalable, consistent, and responsive across screen sizes.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'ac786f40-d0d4-41e2-ac05-00c1dacedf34', 'fdf8fe4c-a8dd-4d1c-83b5-f14aa57580da', '039ba3f8-cdc0-4402-b1b4-5ab4ad2b55b0', 'figma-handoff',
+  'intermediate', 'mcq', 'What improves developer handoff quality most in a Figma file?', '',
+  '', '[{"id":"a","text":"Using semantic design tokens, named layers, and documenting empty/loading/error states"},{"id":"b","text":"Flattening every screen into a single PNG"},{"id":"c","text":"Using random unnamed groups like \"Group 412\""},{"id":"d","text":"Designing only desktop happy-path screens"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Semantic tokens and explicit edge states eliminate guesswork during engineering implementation.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'aa6e9ae4-1912-4e08-9aa6-729223c6b179', 'f28c8922-b0ae-4755-ac65-e372cce3426e', '42ec7a79-5d0f-4b41-ab9a-758512da1c36', 'uxr-methods',
+  'beginner', 'mcq', 'In a usability test, which moderator question avoids leading the participant?', '',
+  '', '[{"id":"a","text":"\"Don''t you think this blue button is easy to find?\""},{"id":"b","text":"\"How would you go about completing your profile from here?\""},{"id":"c","text":"\"Click the Settings icon at the top right.\""},{"id":"d","text":"\"Rate how much you love our new layout.\""}]'::jsonb, '{"correctOptionId":"b"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Open, neutral task prompts observe natural user behavior without biasing their expectations.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'ef63f426-9f8f-4956-99c3-922f6c1a8a31', 'c5a47275-97da-4562-8e79-e766ece94bc3', '74c1429f-b04a-49f3-97d6-8e2a25ed9f26', 'wp-ia',
+  'beginner', 'mcq', 'Why do designers start with low-fidelity wireframes before high-fidelity visual polish?', '',
+  '', '[{"id":"a","text":"To validate information architecture and user flows quickly without getting distracted by colors or typography"},{"id":"b","text":"Because Figma does not support colors"},{"id":"c","text":"To skip user testing"},{"id":"d","text":"To finalize brand illustrations first"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Low-fidelity wireframes keep feedback focused on structure, hierarchy, and task flow.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '170885a4-0b6a-4a21-a3ad-724c880beb49', 'dd7d10d8-6fd4-4f1f-878f-b7523e9df1b3', '68ebe9a2-7106-4609-aec3-6fafc959f8e6', 'seo-technical',
+  'beginner', 'mcq', 'What is the purpose of a canonical tag (<link rel="canonical">) on a web page?', '',
+  '', '[{"id":"a","text":"Tell search engines which URL is the authoritative version to prevent duplicate-content dilution"},{"id":"b","text":"Block all search engines from indexing the site"},{"id":"c","text":"Increase image file size"},{"id":"d","text":"Replace HTTPS certificates"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Canonical tags consolidate ranking signals when similar content is accessible via multiple URLs.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'd94f3247-ef2f-4fb8-9648-ca604e526206', 'dd7d10d8-6fd4-4f1f-878f-b7523e9df1b3', '564c6756-ceb1-4cab-8743-fef6dffebc60', 'seo-onpage',
+  'intermediate', 'mcq', 'When optimizing a page for a commercial keyword, what matters most alongside keyword placement?', '',
+  '', '[{"id":"a","text":"Matching search intent, clear heading hierarchy, fast page experience, and helpful depth"},{"id":"b","text":"Repeating the exact keyword 50 times in white text"},{"id":"c","text":"Removing all internal links"},{"id":"d","text":"Using 10 H1 tags on the same page"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Modern search engines reward pages that satisfy user intent cleanly with strong UX and internal linking.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '57793919-c578-4f11-8731-a28da65c6b5b', 'd9a61908-ab41-43af-96c0-ad97ecece61c', '22694440-1a36-4f33-97e4-09f59b4fba05', 'ga-events',
+  'beginner', 'mcq', 'Why are UTM parameters (utm_source, utm_medium, utm_campaign) essential in digital marketing?', '',
+  '', '[{"id":"a","text":"They attribute traffic and conversions accurately to specific campaigns and channels in analytics"},{"id":"b","text":"They encrypt user passwords"},{"id":"c","text":"They speed up DNS lookup"},{"id":"d","text":"They automatically lower ad CPC"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Consistent UTM tagging prevents campaign traffic from being misclassified as Direct or Referral.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '3d79b00c-abb9-4c4d-b159-9c1ec6853586', '7daaf618-0252-4904-b9b9-50a2263a6324', 'd1b2a25b-32b0-4fea-83b7-1c997839b480', 'smm-metrics',
+  'beginner', 'mcq', 'If a paid social campaign has high impressions and CTR but near-zero conversions on the landing page, where is the likely bottleneck?', '',
+  '', '[{"id":"a","text":"Post-click landing page relevance, load speed, or offer friction"},{"id":"b","text":"Too many impressions"},{"id":"c","text":"The ad headline was too clear"},{"id":"d","text":"CTR should be 0%"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'High CTR proves ad creative works; drop-off after the click points to landing-page or offer mismatch.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '1d8af22f-510b-4c1b-b5cd-a4bbf0038a1d', 'aba6fa21-9587-4795-a6b1-039ae5d6e75c', '7bae4518-812f-4ae3-b554-d3eba89c9ccf', 'cm-funnel',
+  'beginner', 'mcq', 'Which content format best serves Bottom-of-Funnel (BOFU) B2B buyers evaluating solutions?', '',
+  '', '[{"id":"a","text":"Customer case studies, ROI calculators, and product comparison guides"},{"id":"b","text":"Generic industry definitions"},{"id":"c","text":"Unrelated memes"},{"id":"d","text":"Internal HR memos"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'BOFU buyers need proof of ROI, implementation fit, and differentiation to justify purchase.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  '9dbb5295-e5d6-4d7b-b546-284021f75ab4', '0b6f0307-689d-4c84-9c09-f85dcf58ea2b', '16231149-b31e-49e2-86eb-a6d5535ba985', 'net-tcp-dns',
+  'beginner', 'mcq', 'Which protocol translates human-readable domain names like example.com into IP addresses?', '',
+  '', '[{"id":"a","text":"DNS"},{"id":"b","text":"ARP"},{"id":"c","text":"ICMP"},{"id":"d","text":"SMTP"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'DNS (Domain Name System) resolves domain names to IPv4/IPv6 addresses.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'a53e8ba7-542e-42ab-be7c-55f4547e7ec4', '5de81ff3-4a90-4850-9f40-b11b890b64e7', '6fc727b2-3ddf-49d3-a55d-ffe4a6e4ef1f', 'nsec-firewalls-vpn',
+  'intermediate', 'mcq', 'What is the key advantage of a stateful firewall over a purely stateless packet filter?', '',
+  '', '[{"id":"a","text":"It tracks active connection state so return traffic for established outbound sessions is handled contextually"},{"id":"b","text":"It disables all TCP ports"},{"id":"c","text":"It replaces TLS certificates"},{"id":"d","text":"It eliminates the need for authentication"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Stateful inspection tracks connection tables rather than evaluating every packet in isolation.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'a7372a0f-01ff-4fd4-9db5-9b00c530602c', 'e19c3a86-0d53-410d-b1ce-e15e6487f4cf', 'd926278d-b5c7-455a-ba18-a183d66e42eb', 'pm-execution',
+  'beginner', 'mcq', 'In a RACI matrix, how many people should ideally be "Accountable" (A) for a single deliverable?', '',
+  '', '[{"id":"a","text":"Exactly one person, so ownership of final sign-off is unambiguous"},{"id":"b","text":"Everyone on the team"},{"id":"c","text":"Zero people"},{"id":"d","text":"Only external vendors"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'Having a single Accountable owner prevents diffused responsibility and stalled decisions.', 1, 1, 'reviewed', true
+)
+ON CONFLICT (id) DO UPDATE SET
+  skill_id = EXCLUDED.skill_id,
+  topic_id = EXCLUDED.topic_id,
+  topic_slug = EXCLUDED.topic_slug,
+  difficulty = EXCLUDED.difficulty,
+  question_type = EXCLUDED.question_type,
+  prompt = EXCLUDED.prompt,
+  code_snippet = EXCLUDED.code_snippet,
+  language = EXCLUDED.language,
+  options = EXCLUDED.options,
+  answer_key = EXCLUDED.answer_key,
+  evaluation_config = EXCLUDED.evaluation_config,
+  explanation = EXCLUDED.explanation,
+  scoring_weight = EXCLUDED.scoring_weight,
+  question_version = EXCLUDED.question_version,
+  review_status = EXCLUDED.review_status,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();
+INSERT INTO public.assessment_questions (
+  id, skill_id, topic_id, topic_slug, difficulty, question_type,
+  prompt, code_snippet, language, options, answer_key, evaluation_config,
+  explanation, scoring_weight, question_version, review_status, is_active
+) VALUES (
+  'e8012bcd-37b1-4e6f-a6be-519e5625c74b', 'f458969a-200c-492a-8667-928dd21c9d77', '40df09e4-f013-4c61-8f6e-325fc3dc5619', 'ag-scrum-events',
+  'beginner', 'mcq', 'What is the primary purpose of a Sprint Retrospective in Scrum?', '',
+  '', '[{"id":"a","text":"Inspect how the team worked together and identify concrete process improvements for the next Sprint"},{"id":"b","text":"Demo features to external customers"},{"id":"c","text":"Assign blame for missed story points"},{"id":"d","text":"Write the annual budget"}]'::jsonb, '{"correctOptionId":"a"}'::jsonb, '{"responseFormat":"single_choice"}'::jsonb,
+  'The Sprint Retrospective focuses on continuous team process improvement, while Sprint Review covers the product increment.', 1, 1, 'reviewed', true
 )
 ON CONFLICT (id) DO UPDATE SET
   skill_id = EXCLUDED.skill_id,

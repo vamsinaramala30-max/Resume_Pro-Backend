@@ -277,13 +277,23 @@ export async function listManagedRecords(
 
   const cleanSearch = String(search || '').trim();
   if (cleanSearch && cfg.searchColumns.length > 0) {
-    const escaped = cleanSearch.replace(/[%_,]/g, '');
+    const escaped = cleanSearch.replace(/[%_,().]/g, '');
     if (escaped) {
       q = q.or(cfg.searchColumns.map((col) => `${col}.ilike.%${escaped}%`).join(','));
     }
   }
 
-  const orderCol = sortBy || cfg.defaultSort || 'created_at';
+  const allowedSortCols = new Set([
+    'id',
+    'created_at',
+    'updated_at',
+    'display_order',
+    'is_active',
+    cfg.defaultSort || 'created_at',
+    ...(cfg.searchColumns || []),
+  ]);
+  const requestedSort = String(sortBy || '').trim();
+  const orderCol = allowedSortCols.has(requestedSort) ? requestedSort : cfg.defaultSort || 'created_at';
   q = q.order(orderCol, { ascending: sortDir !== 'desc' }).range(from, to);
 
   const { data, count, error } = await q;

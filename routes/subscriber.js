@@ -4,12 +4,11 @@ import { z } from "zod";
 import asyncHandler from "../middleware/asyncHandler.js";
 import { validateBody } from "../middleware/validate.js";
 import { subscriberLimiter } from "../middleware/rateLimiters.js";
-import { subscribers } from "../lib/db.js";
+import { subscribers, users } from "../lib/db.js";
 import { sendSubscriptionConfirmationEmail } from "../email/index.js";
 import { verifyJwtToken } from "../services/authTokens.js";
+import { isAccountActive } from "../utils/premium.js";
 import AppError from "../shared/errors/AppError.js";
-
-const router = express.Router();
 
 const subscribeSchema = z.object({
   email: z.string().trim().email().toLowerCase(),
@@ -43,6 +42,11 @@ function verifyUnsubscribeToken(email, token) {
   if (expectedBuf.length !== actualBuf.length) return false;
   return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
+
+export function createSubscriberRouter(deps = {}) {
+  const subscribersRepo = deps.subscribers || subscribers;
+  const usersRepo = deps.users || users;
+  const router = express.Router();
 
 // Subscribe - public endpoint
 router.post(
@@ -102,7 +106,13 @@ router.post(
         try {
           const decoded = verifyJwtToken(accessToken, process.env.JWT_SECRET);
           if (decoded?.type !== "refresh" && String(decoded?.email || "").trim().toLowerCase() === cleanEmail) {
-            authorized = true;
+            const userId = decoded?.userId || decoded?.id;
+            const user = userId ? await usersRepo.findById(userId) : null;
+            const tokenVer = Number(decoded?.tokenVersion ?? 0);
+            const userVer = Number(user?.tokenVersion ?? 0);
+            if (user && isAccountActive(user) && tokenVer === userVer) {
+              authorized = true;
+            }
           }
         } catch {
           authorized = false;
@@ -119,15 +129,18 @@ router.post(
       });
     }
 
-    const existing = await subscribers.findOne({ email: cleanEmail });
+    const existing = await subscribersRepo.findOne({ email: cleanEmail });
     if (!existing) {
       return res.json({ ok: true, message: "Unsubscribed" });
     }
 
-    await subscribers.update(cleanEmail, { status: "unsubscribed" });
+    await subscribersRepo.update(cleanEmail, { status: "unsubscribed" });
 
     return res.json({ ok: true, message: "Unsubscribed" });
   })
 );
 
-export default router;
+  return router;
+}
+
+export default createSubscriberRouter();

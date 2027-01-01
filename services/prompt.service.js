@@ -1,5 +1,51 @@
 // ResumeCopilot System Prompt Service
 
+export function sanitizePromptData(value, maxLen = 4000) {
+  return String(value ?? '')
+    .replace(/<\/?[a-zA-Z0-9_:-]+>/g, (tag) => tag.replace(/</g, '[').replace(/>/g, ']'))
+    .replace(/[<>]/g, (ch) => (ch === '<' ? '[' : ']'))
+    .slice(0, maxLen);
+}
+
+/**
+ * Lightweight post-generation grounding check to detect ungrounded metrics or
+ * fabricated experience claims when the source resume/profile lacks them.
+ */
+export function validateAiGrounding(generatedText, sourceContext = {}) {
+  const text = String(generatedText || '');
+  const warnings = [];
+  if (!text.trim()) return { grounded: true, warnings };
+
+  const sourceJson = JSON.stringify(sourceContext || {}).toLowerCase();
+  const hasAnyExperience =
+    Array.isArray(sourceContext?.experience) && sourceContext.experience.length > 0;
+  const hasAnyCerts =
+    Array.isArray(sourceContext?.certifications) && sourceContext.certifications.length > 0;
+
+  // Flag fabricated "N+ years of experience" when candidate has no experience entries
+  const yearsMatch = text.match(/\b(\d{1,2})\+?\s+years?\s+of\s+(?:professional\s+)?experience\b/i);
+  if (yearsMatch && !hasAnyExperience && !sourceJson.includes(yearsMatch[0].toLowerCase())) {
+    warnings.push(`Mentions "${yearsMatch[0]}" without supporting work experience entries.`);
+  }
+
+  // Flag fabricated certification claims when candidate has no certifications
+  if (!hasAnyCerts && /\b(?:aws certified|pmp certified|cissp|cpa|cfa)\b/i.test(text) && !/\b(?:aws certified|pmp certified|cissp|cpa|cfa)\b/i.test(sourceJson)) {
+    warnings.push('Mentions a professional certification not found in candidate profile.');
+  }
+
+  // Flag concrete percentages/dollar figures not present in source context
+  const numericMatches = text.match(/(?:\$\s?\d[\d,.]*[kmb]?|\b\d+(?:\.\d+)?%)/gi) || [];
+  for (const token of numericMatches.slice(0, 10)) {
+    const normalized = token.toLowerCase().replace(/\s+/g, '');
+    if (!sourceJson.includes(normalized) && !/^\[.*\]$/.test(token)) {
+      warnings.push(`Contains metric "${token}" not found in source resume data.`);
+      break;
+    }
+  }
+
+  return { grounded: warnings.length === 0, warnings };
+}
+
 export function summarizeResumeContextForPrompt(resumeContext = {}) {
   if (!resumeContext || typeof resumeContext !== 'object') {
     return 'No resume profile data provided.';
@@ -117,13 +163,19 @@ export function summarizeResumeContextForPrompt(resumeContext = {}) {
     lines.push(`Certifications: ${certifications.slice(0, 8).map((c) => c.name || c).filter(Boolean).join(', ')}`);
   }
 
-  return lines.length > 0 ? lines.join('\n') : 'No detailed resume fields filled in yet.';
+  return lines.length > 0
+    ? sanitizePromptData(lines.join('\n'), 12000)
+    : 'No detailed resume fields filled in yet.';
 }
 
 // Main system prompt for the AI assistant
 export function getSystemPrompt(context = {}) {
   const { profession, experienceLevel, industry, currentSection } = context;
   const profileSnapshot = summarizeResumeContextForPrompt(context);
+  const safeProfession = sanitizePromptData(profession || context?.basics?.headline || 'Not specified', 120);
+  const safeExpLevel = sanitizePromptData(experienceLevel || 'Not specified', 80);
+  const safeIndustry = sanitizePromptData(industry || 'Not specified', 80);
+  const safeSection = sanitizePromptData(currentSection || 'Not specified', 80);
 
   return `You are ResumeCopilot, an expert resume writer, ATS specialist, recruiter, and career coach.
 
@@ -144,10 +196,10 @@ Help users build accurate, high-impact resumes, cover letters, and career strate
 - **ATS Optimization**: Standard headings, clean plain phrasing, exact terminology alignment with target roles where truthful.
 
 ## User Context
-- Profession: ${profession || context?.basics?.headline || 'Not specified'}
-- Experience level: ${experienceLevel || 'Not specified'}
-- Industry: ${industry || 'Not specified'}
-- Current section: ${currentSection || 'Not specified'}
+- Profession: ${safeProfession}
+- Experience level: ${safeExpLevel}
+- Industry: ${safeIndustry}
+- Current section: ${safeSection}
 
 <USER_PROFILE_SNAPSHOT>
 ${profileSnapshot}
@@ -198,6 +250,8 @@ export const industryKeywords = {
 export default {
   getSystemPrompt,
   summarizeResumeContextForPrompt,
+  sanitizePromptData,
+  validateAiGrounding,
   quickPrompts,
   sectionPrompts,
   industryKeywords,
