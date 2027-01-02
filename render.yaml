@@ -32,6 +32,14 @@ services:
         value: avatars
       - key: SUPABASE_DOCUMENTS_BUCKET
         value: career-documents
+      - key: ADMIN_MFA_ENCRYPTION_KEY
+        sync: false
+      - key: ADMIN_JWT_SECRET
+        sync: false
+      - key: RAZORPAY_MODE
+        sync: false
+      - key: RAZORPAY_LIVE_BILLING_APPROVED
+        sync: false
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET
@@ -41,9 +49,9 @@ services:
       - key: RAZORPAY_CURRENCY
         value: INR
       - key: PRO_MONTHLY_PRICE_PAISE
-        value: "99900"
+        value: "4900"
       - key: PRO_YEARLY_PRICE_PAISE
-        value: "799900"
+        value: "49900"
       - key: MAX_FREE_RESUMES
         value: "3"
       - key: FREE_AI_DAILY_LIMIT

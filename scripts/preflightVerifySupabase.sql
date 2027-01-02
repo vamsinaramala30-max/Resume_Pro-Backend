@@ -89,26 +89,31 @@ LEFT JOIN information_schema.columns c
   ON c.table_schema = 'public' AND c.table_name = e.tbl AND c.column_name = e.col
 ORDER BY e.migration_ref, e.tbl, e.col;
 
--- 3) Existing vs Missing Functions Required by 006..020
-WITH expected_funcs(fn_name, migration_ref) AS (
+-- 3) Existing vs Missing Functions Required by 006..020 (with exact signature matching)
+WITH expected_funcs(fn_name, identity_args, migration_ref) AS (
   VALUES
-    ('update_updated_at_column', '006'),
-    ('start_assessment_attempt_atomic', '010/012'),
-    ('save_assessment_answers_atomic', '010'),
-    ('submit_assessment_attempt_atomic', '010'),
-    ('increment_otp_attempt_atomic', '013'),
-    ('activate_verified_order', '016'),
-    ('prevent_audit_history_mutation', '019'),
-    ('bootstrap_initial_super_admin', '019')
+    ('update_updated_at_column', '', '006'),
+    ('start_assessment_attempt_atomic', 'uuid, uuid, uuid, text, integer, integer, integer, uuid[]', '010/012'),
+    ('save_assessment_answers_atomic', 'uuid, uuid, integer, jsonb', '010'),
+    ('submit_assessment_attempt_atomic', 'uuid, uuid, jsonb, jsonb, integer', '010'),
+    ('increment_otp_attempt_atomic', 'text, uuid, integer', '013'),
+    ('activate_verified_order', 'text, text, uuid, text, integer, text', '016'),
+    ('prevent_audit_history_mutation', '', '019'),
+    ('bootstrap_initial_super_admin', 'text', '019')
 )
 SELECT
   e.migration_ref,
   e.fn_name,
-  (r.routine_name IS NOT NULL) AS exists_in_db,
-  r.security_type
+  e.identity_args,
+  (p.oid IS NOT NULL) AS exists_in_db,
+  CASE WHEN p.oid IS NOT NULL THEN CASE WHEN p.prosecdef THEN 'DEFINER' ELSE 'INVOKER' END ELSE NULL END AS security_type,
+  p.proconfig AS function_config
 FROM expected_funcs e
-LEFT JOIN information_schema.routines r
-  ON r.routine_schema = 'public' AND r.routine_name = e.fn_name
+LEFT JOIN pg_namespace n ON n.nspname = 'public'
+LEFT JOIN pg_proc p
+  ON p.pronamespace = n.oid
+ AND p.proname = e.fn_name
+ AND oidvectortypes(p.proargtypes) = e.identity_args
 ORDER BY e.migration_ref, e.fn_name;
 
 -- 4) Existing RLS Policies & Indexes Summary on public schema
@@ -126,12 +131,22 @@ WHERE schemaname IN ('public', 'supabase_migrations')
 -- 6) Verify public.get_user_by_email(text) security settings & effective grants
 SELECT
   p.proname AS function_name,
+  oidvectortypes(p.proargtypes) AS identity_args,
   pg_get_userbyid(p.proowner) AS owner_role,
   p.prosecdef AS is_security_definer,
-  p.proconfig AS function_config
+  p.proconfig AS function_config,
+  COALESCE((
+    SELECT bool_or(acl.grantee = 0 AND acl.privilege_type = 'EXECUTE')
+    FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS acl
+  ), false) AS public_can_exec,
+  has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_can_exec,
+  has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated_can_exec,
+  has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_role_can_exec
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public' AND p.proname = 'get_user_by_email';
+WHERE n.nspname = 'public'
+  AND p.proname = 'get_user_by_email'
+  AND oidvectortypes(p.proargtypes) = 'text';
 
 SELECT grantee, privilege_type
 FROM information_schema.routine_privileges

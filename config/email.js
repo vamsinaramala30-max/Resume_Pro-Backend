@@ -22,11 +22,9 @@ export function getResendConfig() {
   };
 }
 
-// Email provider using Resend (recommended) or Brevo
+// Email provider using Resend
 export function isEmailConfigured() {
-  if (!isPlaceholderEmailKey(process.env.RESEND_API_KEY)) return true;
-  if (!isPlaceholderEmailKey(process.env.BREVO_API_KEY)) return true;
-  return false;
+  return getResendConfig().isConfigured;
 }
 
 export function getEmailClient() {

@@ -770,7 +770,7 @@ export function createAuthRouter(deps = {}) {
 
       await issueAndSendOtp({
         user,
-        tokenType: 'emailVerification',
+        tokenType: 'emailLogin',
         sendFn: sendVerifyEmail,
         limitMessage: 'Resend limit reached. Please try again later.',
         deliveryErrorMessage: 'Unable to deliver verification code. Check email configuration.',
@@ -795,10 +795,10 @@ export function createAuthRouter(deps = {}) {
       const { email, otp, rememberMe = true } = req.body;
       const user = await usersRepo.findByEmail(email);
       if (!user || !isAccountActive(user)) {
-        throw new AppError({ statusCode: 401, code: 'INVALID_OTP', message: 'Invalid or expired verification code', expose: true });
+        throw new AppError({ statusCode: 401, code: 'INVALID_OTP', message: 'Invalid or expired verification code.', expose: true });
       }
 
-      const check = await otpVerify({ userId: user.id, tokenType: 'emailVerification', otp });
+      const check = await otpVerify({ userId: user.id, tokenType: 'emailLogin', otp });
       if (!check.ok) {
         const msg =
           check.reason === 'OTP_LOCKED'
@@ -878,7 +878,7 @@ export function createAuthRouter(deps = {}) {
       const { email, otp, newPassword } = req.body;
       const user = await usersRepo.findByEmail(email);
       if (!user || !isAccountActive(user)) {
-        throw new AppError({ statusCode: 401, code: 'INVALID_OTP', message: 'Invalid or expired reset code', expose: true });
+        throw new AppError({ statusCode: 401, code: 'INVALID_OTP', message: 'Invalid or expired reset code.', expose: true });
       }
 
       const check = await otpVerify({ userId: user.id, tokenType: 'passwordReset', otp });

@@ -104,10 +104,10 @@ function attachDisconnectAbort(res) {
 }
 
 // Provider-agnostic availability descriptor (never exposes API keys or secrets).
-// The provider name comes from the AI service; 'gemini' is the active provider.
+// The provider name comes from the AI service (OpenAI by default).
 const getConfiguredProvider = deps.getConfiguredProvider
   || aiServiceModule.getConfiguredProvider
-  || (() => 'gemini');
+  || (() => 'openai');
 
 function describeAi() {
   const configured = isAIConfigured();

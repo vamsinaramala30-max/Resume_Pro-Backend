@@ -21,6 +21,10 @@ export function getConfiguredModel() {
   return (process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini').trim();
 }
 
+export function getConfiguredProvider() {
+  return 'openai';
+}
+
 export function getClient() {
   if (!isAIConfigured()) return null;
   if (!openai) {

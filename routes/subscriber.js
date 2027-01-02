@@ -57,7 +57,7 @@ router.post(
     const { email, name } = req.body;
 
     // Check if already subscribed
-    const existing = await subscribers.findOne({ email: email.toLowerCase() });
+    const existing = await subscribersRepo.findOne({ email: email.toLowerCase() });
     if (existing) {
       if (existing.status === "active") {
         return res.status(409).json({
@@ -66,12 +66,12 @@ router.post(
         });
       }
       // Reactivate unsubscribed/bounced
-      await subscribers.update(email, { status: "active", name: name || "" });
+      await subscribersRepo.update(email, { status: "active", name: name || "" });
       return res.json({ ok: true, message: "Subscription reactivated" });
     }
 
     // Create new subscriber
-    await subscribers.create({
+    await subscribersRepo.create({
       email: email.toLowerCase(),
       name: name || "",
       status: "active",

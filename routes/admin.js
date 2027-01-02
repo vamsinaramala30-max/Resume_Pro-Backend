@@ -50,6 +50,10 @@ const userIdParamSchema = z.object({
   id: z.string().uuid('Invalid user ID'),
 });
 
+const securityEventIdParamSchema = z.object({
+  id: z.string().uuid('Invalid security event ID'),
+});
+
 const founderUpdateSchema = z.object({
   granted: z.boolean(),
   reason: z.string().trim().max(300).optional().default(''),
@@ -96,6 +100,7 @@ export function createAdminRouter(deps = {}) {
   const adminProfilesRepo = deps.adminProfiles || adminProfiles;
   const adminRolesRepo = deps.adminRoles || adminRoles;
   const securityEventsRepo = deps.securityEvents || securityEvents;
+  const sbClient = deps.supabaseClient || supabaseAdmin;
 
   const authMw = deps.authMiddleware || authMiddleware;
   const legacyMode = Boolean(deps.adminMiddleware && !deps.adminAuthMiddleware);
@@ -636,16 +641,20 @@ export function createAdminRouter(deps = {}) {
         return `${local.slice(0, 2)}***@${domain}`;
       };
 
-      let q = supabaseAdmin
+      if (!sbClient) {
+        throw new AppError({ statusCode: 503, code: 'DB_UNAVAILABLE', message: 'Database is not configured.' });
+      }
+
+      let q = sbClient
         .from('users')
-        .select('id, email, name, role, plan, entitlement_tier, is_founder_lifetime, status, email_verified, created_at', {
+        .select('id, email, name, role, plan, entitlement_tier, is_founder_lifetime, account_status, email_verified, created_at', {
           count: 'exact',
         })
         .order('created_at', { ascending: false })
         .range(from, to);
 
       if (search) {
-        const clean = search.replace(/[%_,]/g, '');
+        const clean = search.replace(/[%_,().]/g, '');
         if (clean) q = q.or(`email.ilike.%${clean}%,name.ilike.%${clean}%`);
       }
 
@@ -662,7 +671,7 @@ export function createAdminRouter(deps = {}) {
           plan: u.plan || 'FREE',
           entitlementTier: u.entitlement_tier || 'FREE',
           isFounderLifetime: Boolean(u.is_founder_lifetime),
-          status: u.status || 'active',
+          status: u.account_status || 'active',
           emailVerified: Boolean(u.email_verified),
           createdAt: u.created_at,
         })),
@@ -694,10 +703,13 @@ export function createAdminRouter(deps = {}) {
     adminMw,
     requirePerm('security.events.manage'),
     writeLimiter,
-    validateParams(userIdParamSchema),
+    validateParams(securityEventIdParamSchema),
     validateBody(z.object({ status: z.enum(['acknowledged', 'resolved']) })),
     asyncHandler(async (req, res) => {
-      const { data, error } = await supabaseAdmin
+      if (!sbClient) {
+        throw new AppError({ statusCode: 503, code: 'DB_UNAVAILABLE', message: 'Database is not configured.' });
+      }
+      const { data, error } = await sbClient
         .from('security_events')
         .update({
           status: req.body.status,
@@ -769,8 +781,8 @@ export function createAdminRouter(deps = {}) {
     readLimiter,
     asyncHandler(async (req, res) => {
       const result = await dbBuilder.listManagedRecords(req.params.entity, { page: 1, pageSize: 1000 });
-      if (supabaseAdmin) {
-        await supabaseAdmin.from('data_import_jobs').insert({
+      if (sbClient) {
+        await sbClient.from('data_import_jobs').insert({
           initiated_by: req.user.id,
           job_type: 'export',
           target_table: getEntityConfig(req.params.entity).table,
@@ -846,8 +858,8 @@ export function createAdminRouter(deps = {}) {
         }
       }
 
-      if (supabaseAdmin) {
-        await supabaseAdmin.from('data_import_jobs').insert({
+      if (sbClient) {
+        await sbClient.from('data_import_jobs').insert({
           initiated_by: req.user.id,
           job_type: 'import',
           target_table: cfg.table,
@@ -915,11 +927,11 @@ export function createAdminRouter(deps = {}) {
     readLimiter,
     validateParams(z.object({ entity: z.string().min(1), id: z.string().uuid('Invalid record ID') })),
     asyncHandler(async (req, res) => {
-      if (!supabaseAdmin) {
+      if (!sbClient) {
         throw new AppError({ statusCode: 503, code: 'DB_UNAVAILABLE', message: 'Database is not configured.' });
       }
       const cfg = getEntityConfig(req.params.entity);
-      const { data, error } = await supabaseAdmin
+      const { data, error } = await sbClient
         .from('data_change_history')
         .select('*')
         .eq('table_name', cfg.table)
